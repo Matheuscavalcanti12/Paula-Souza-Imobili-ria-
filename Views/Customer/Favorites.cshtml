@@ -1,0 +1,45 @@
+@model IReadOnlyList<PaulaSouza.Models.Property>
+@{ var ownerView = User.IsInRole("Owner"); ViewData["Title"] = ownerView ? "Imóveis favoritados" : "Meus favoritos"; }
+<main class="favorites-page">
+    <div class="favorites-header">
+        <div>
+            <span class="eyebrow">@(ownerView ? "ÁREA DO PROPRIETÁRIO" : "MINHA CONTA")</span>
+            <h1>Imóveis favoritados</h1>
+            <p>Consulte os imóveis que foram salvos para acompanhar depois.</p>
+        </div>
+        <div class="favorites-actions">
+            <form method="post" action="/conta/exclusao">@Html.AntiForgeryToken()<button class="outline" type="submit">Solicitar exclusão</button></form>
+            <a class="outline" href="/imoveis">Explorar imóveis</a>
+            @if (ownerView) { <a class="outline" href="/proprietario/formulario">Voltar ao cadastro</a> }
+        </div>
+    </div>
+    @if (Model.Count == 0)
+    {
+        <section class="favorites-empty">
+            <div class="favorites-empty-icon" aria-hidden="true">☆</div>
+            <h2>Nenhum imóvel favoritado</h2>
+            <p>Ao clicar na estrela de um imóvel, ele aparecerá automaticamente nesta área.</p>
+            <a class="btn" href="/imoveis">Encontrar imóveis</a>
+        </section>
+    }
+    else
+    {
+        <div class="favorites-grid">
+            @foreach (var property in Model)
+            {
+                <article class="favorite-card">
+                    <a class="favorite-card-photo" href="/imovel/@property.Code">
+                        <img src="@(property.Photos.FirstOrDefault() ?? "/images/unavailable.svg")" alt="@property.Title" />
+                        <span>@property.Purpose</span>
+                    </a>
+                    <div class="favorite-card-body">
+                        <h2>@property.Title</h2>
+                        <p>@property.District · @property.City</p>
+                        <strong>@property.Price.ToString("C0")</strong>
+                        <a class="favorite-card-link" href="/imovel/@property.Code">Ver imóvel <span>→</span></a>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</main>

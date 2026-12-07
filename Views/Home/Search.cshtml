@@ -1,0 +1,4 @@
+@* Exibe filtros e resultados do catálogo público. *@
+@model Catalog
+@{ViewData["Title"]="Buscar imóveis";}
+<section class="section"><span class="eyebrow">CATÁLOGO</span><h1>Encontre seu imóvel</h1><partial name="_Search" model="Model"/><div class="section-head"><h2>@Model.Items.Count imóveis encontrados</h2><a href="/imoveis">Limpar filtros</a></div>@if(Model.Items.Count==0){<p>Nenhum imóvel encontrado. Experimente outros filtros.</p>}<div class="cards">@foreach(var p in Model.Items){<partial name="_Card" model="p"/>}</div></section>

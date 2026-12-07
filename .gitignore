@@ -1,0 +1,16 @@
+# Arquivos de compilação e configuração local, incluindo hashes de senhas.
+bin/
+obj/
+.tools/
+appsettings.Development.json
+appsettings.*.local.json
+
+# Dados operacionais e fotos devem ter backups próprios, fora do repositório.
+Data/properties.json
+Data/*.json
+Data/*.bak
+Data/*.ndjson
+Data/keys/
+Data/kenlo-importacao/
+Data/kenlo-importacao-conferencia/
+wwwroot/uploads/

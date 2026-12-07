@@ -1,0 +1,7 @@
+// Confere códigos, caminhos e integridade básica das fotos locais.
+const fs=require('fs');const path=require('path');const root=path.resolve(__dirname,'..');
+const properties=JSON.parse(fs.readFileSync(path.join(root,'Data','properties.json'),'utf8'));
+const webroot=path.resolve(root,'wwwroot');let total=0;const errors=[];const seen=new Set();const checked=new Set();
+for(const p of properties){if(!p.code || seen.has(p.code.toUpperCase()))errors.push(`Código ausente ou duplicado: ${p.code}`);else seen.add(p.code.toUpperCase());
+ for(const url of p.photos||[]){total++;if(!url.startsWith('/')){errors.push(`${p.code}: foto externa`);continue;}const file=path.resolve(webroot,'.'+url);if(!file.startsWith(webroot+path.sep)||!fs.existsSync(file)){errors.push(`${p.code}: foto local ausente`);continue;}if(checked.has(file))continue;checked.add(file);const size=fs.statSync(file).size;if(size===0){errors.push(`${p.code}: foto vazia`);continue;}if(url.startsWith('/uploads/migracao-kenlo/')){const fd=fs.openSync(file,'r');try{const header=Buffer.alloc(3),tail=Buffer.alloc(Math.min(size,65536));fs.readSync(fd,header,0,3,0);fs.readSync(fd,tail,0,tail.length,size-tail.length);if(header[0]!==255||header[1]!==216||header[2]!==255||tail.lastIndexOf(Buffer.from([255,217]))<0)errors.push(`${p.code}: JPEG incompleto`);}finally{fs.closeSync(fd);}}}}
+console.log(JSON.stringify({imoveis:properties.length,fotos:total,erros:errors.length,exemplos:errors.slice(0,10)},null,2));if(errors.length)process.exitCode=1;

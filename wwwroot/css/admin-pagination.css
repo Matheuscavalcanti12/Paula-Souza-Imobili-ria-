@@ -1,0 +1,2 @@
+/* Paginação administrativa: mesma paleta e geometria dos controles do painel. */
+.admin-pagination{display:flex;gap:8px;justify-content:center;align-items:center;margin:24px 0 42px}.admin-pagination a{display:inline-flex;min-width:42px;height:42px;align-items:center;justify-content:center;border:1px solid #e1d9ce;border-radius:8px;background:#fff;color:#6e6258;text-decoration:none}.admin-pagination a.active,.admin-pagination a:hover{background:#30251d;color:#fff;border-color:#30251d}

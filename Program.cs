@@ -1,0 +1,107 @@
+using PaulaSouza.Services;
+using System.Globalization;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.FileProviders;
+using System.Net;
+using System.Threading.RateLimiting;
+using System.Text;
+// Comando auxiliar: gera o hash usado na configuração de uma conta administrativa.
+if (args.Contains("--gerar-hash")) {
+ Console.Write("Digite uma senha forte: ");
+ string? password;
+ if(Console.IsInputRedirected) password=Console.ReadLine();
+ else { var input=new StringBuilder(); while(true) { var key=Console.ReadKey(intercept:true); if(key.Key==ConsoleKey.Enter) break; if(key.Key==ConsoleKey.Backspace) { if(input.Length>0) input.Length--; } else if(!char.IsControl(key.KeyChar)) input.Append(key.KeyChar); } Console.WriteLine(); password=input.ToString(); }
+ if(string.IsNullOrWhiteSpace(password) || password.Length<9) { Console.Error.WriteLine("Use pelo menos 9 caracteres."); Environment.ExitCode=1; return; }
+ Console.WriteLine(new PasswordHasher<string>().HashPassword("admin",password)); return;
+}
+var builder = WebApplication.CreateBuilder(args);
+// O console pode ser coletado pelo serviço de hospedagem sem depender do Event Log do Windows.
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+var storage = new CatalogStorage(builder.Environment, builder.Configuration);
+if (!builder.Environment.IsDevelopment())
+{
+ var hosts = builder.Configuration["AllowedHosts"];
+ if (string.IsNullOrWhiteSpace(hosts) || hosts.Contains('*') || hosts.Split(';',StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Any(host=>host is "0.0.0.0" or "[::]")) throw new InvalidOperationException("Em produção, configure AllowedHosts com o domínio autorizado.");
+ var users = builder.Configuration.GetSection("Admin:Users").GetChildren().ToList();
+ if (users.Count == 0 || users.Any(u => string.IsNullOrWhiteSpace(u["Username"]) || string.IsNullOrWhiteSpace(u["PasswordHash"])))
+  throw new InvalidOperationException("Em produção, configure ao menos uma conta administrativa com hash de senha em segredos externos.");
+}
+// Registra o MVC, o repositório de imóveis e a autenticação por cookie.
+builder.Services.AddControllersWithViews();
+builder.Services.AddSingleton<RequestRateLimitService>();
+builder.Services.AddSingleton<DataDeletionRequestStorage>();
+builder.Services.AddSingleton<ConsentStorage>();
+builder.Services.AddCors(options => options.AddPolicy("ConfiguredOrigins", policy =>
+{
+    var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    if (origins.Length == 0) policy.SetIsOriginAllowed(_ => false);
+    else policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
+}));
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+{
+ options.MultipartBodyLengthLimit = 52_428_800;
+ options.ValueLengthLimit = 10_000;
+ options.MultipartHeadersLengthLimit = 16_384;
+});
+builder.Services.AddSingleton(storage);
+builder.Services.AddSingleton<IPropertyRepository, JsonPropertyRepository>();
+builder.Services.AddSingleton<AppointmentStorage>();
+builder.Services.AddSingleton<OwnerPropertyRequestStorage>();
+builder.Services.AddSingleton<CustomerAccountStorage>();
+builder.Services.AddSingleton<LeadStorage>();
+builder.Services.AddHostedService<MonthlyOwnerReportService>();
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o=> { o.LoginPath="/admin/login"; o.Cookie.HttpOnly=true; o.Cookie.SameSite=SameSiteMode.Strict; o.Cookie.SecurePolicy=builder.Environment.IsDevelopment()?CookieSecurePolicy.SameAsRequest:CookieSecurePolicy.Always; o.ExpireTimeSpan=TimeSpan.FromHours(8); o.SlidingExpiration=false; o.Events.OnRedirectToLogin=ctx=>{ctx.Response.Redirect(ctx.Request.Path.StartsWithSegments("/proprietario")||ctx.Request.Path.StartsWithSegments("/anunciar-imovel")?"/proprietario/login":ctx.Request.Path.StartsWithSegments("/conta")?"/conta/login":"/admin/login");return Task.CompletedTask;}; });
+builder.Services.AddAuthorization();
+// Mantém qualquer sessão autenticada persistente por 30 dias, evitando novo cadastro/login a cada navegação ou reinício.
+builder.Services.PostConfigure<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme, options =>
+{
+ options.Cookie.Name = "PaulaSouza.Auth.v2";
+ options.Events.OnSigningIn = context =>
+ {
+  context.Properties.IsPersistent = false;
+  context.Properties.ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8);
+  context.Properties.AllowRefresh = false;
+  return Task.CompletedTask;
+ };
+});
+// Limita tentativas de login neste processo; uma publicação exige proteção adicional.
+// Mantém as chaves estáveis entre reinícios do processo para não invalidar o login do usuário.
+builder.Services.AddDataProtection().SetApplicationName("PaulaSouza").PersistKeysToFileSystem(new DirectoryInfo(storage.KeysPath!));
+var trustedProxies=builder.Configuration.GetSection("TrustedProxies").Get<string[]>() ?? [];
+builder.Services.Configure<ForwardedHeadersOptions>(options => {
+ options.ForwardedHeaders=ForwardedHeaders.XForwardedFor|ForwardedHeaders.XForwardedProto;
+#if NET10_0_OR_GREATER
+ options.KnownIPNetworks.Clear();
+#else
+ options.KnownNetworks.Clear();
+#endif
+ options.KnownProxies.Clear();
+ foreach(var proxy in trustedProxies) { if(!IPAddress.TryParse(proxy,out var address)) throw new InvalidOperationException("TrustedProxies contém um endereço IP inválido."); options.KnownProxies.Add(address); }
+});
+builder.Services.AddHttpsRedirection(options => options.HttpsPort=443);
+var app = builder.Build();
+// Cultura brasileira para valores e datas; a ordem dos middlewares controla acesso e rotas.
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
+CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
+if(trustedProxies.Length>0) app.UseForwardedHeaders();
+if(!app.Environment.IsDevelopment()) { app.UseExceptionHandler("/erro"); app.UseHsts(); app.UseHttpsRedirection(); }
+app.Use(async (context, next) => {
+ context.Response.Headers.XContentTypeOptions="nosniff";
+ context.Response.Headers.XFrameOptions="DENY";
+ context.Response.Headers["Referrer-Policy"]="strict-origin-when-cross-origin";
+ if(!app.Environment.IsDevelopment() && context.Request.IsHttps) context.Response.Headers["Strict-Transport-Security"]="max-age=31536000";
+ context.Response.Headers.ContentSecurityPolicy="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+ if(context.Request.Path.StartsWithSegments("/admin")) context.Response.Headers.CacheControl="no-store";
+ await next();
+});
+// A pasta configurada é a única origem de /uploads; arquivos ausentes não voltam ao wwwroot.
+app.Map("/uploads", uploads => uploads.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(storage.UploadsPath) }));
+app.UseStaticFiles(); app.UseRouting(); app.UseCors("ConfiguredOrigins"); app.UseMiddleware<RequestRateLimitMiddleware>(); app.UseAuthentication(); app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new { status = "ok", utc = DateTime.UtcNow }));
+app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
+app.Run();

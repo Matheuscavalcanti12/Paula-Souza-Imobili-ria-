@@ -1,0 +1,35 @@
+@* Estrutura compartilhada de navegação, conta, rodapé e scripts. *@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>@ViewData["Title"] | Paula Souza</title>
+    <link rel="stylesheet" href="/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="/css/admin-pagination.css" asp-append-version="true" />
+    <link rel="stylesheet" href="/css/legal.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/"><img class="brand-logo" src="/images/logo.png" alt="Paula Souza Negócios Imobiliários" /></a>
+        <div class="header-actions"><a class="header-account" href="/conta/login">Minha conta</a><a class="header-owner" href="/proprietario/login">Área do proprietário</a><button class="menu" aria-expanded="false" aria-controls="nav"><span>Menu</span><span class="menu-icon" aria-hidden="true"><i></i><i></i></span></button></div>
+        <nav id="nav" aria-label="Navegação principal" hidden>
+            <div class="nav-inner">
+                <div class="nav-links"><span class="nav-label">ENCONTRE SEU LUGAR</span><a href="/imoveis?purpose=Venda">Comprar</a><a href="/imoveis?purpose=Locação">Alugar</a><a href="/imoveis?min=500001">Alto padrão</a><a href="/contato">Contato</a>@if (User.Identity?.IsAuthenticated == true) { <a class="nav-client" href="/conta/favoritos">Meus favoritos</a> } else { <a class="nav-client" href="/conta/login">Minha conta</a> }<a class="nav-admin" href="/admin">Área administrativa</a></div>
+                <div class="nav-details"><span class="nav-label">ESTAMOS POR PERTO</span><p>Bauru e região<br /><small>CRECI 35952J</small></p><a href="tel:+5514996371417">(14) 99637-1417</a><div class="nav-social"><a href="https://www.instagram.com/imobiliariabauru/">Instagram</a><a href="https://www.facebook.com/paulasouzaimobiliariabauru">Facebook</a></div></div>
+            </div>
+        </nav>
+    </header>
+    <div class="demo">Ambiente de demonstração · confirme valores e disponibilidade dos imóveis.</div>
+    @if (Context.Request.Path == "/")
+    {
+        <div id="cookie-consent" class="cookie-consent" hidden><div><strong>Privacidade e cookies</strong><p>Usamos apenas cookies essenciais para segurança e, com sua autorização, um cookie técnico para contar visualizações dos imóveis. <a href="/privacidade">Saiba mais</a></p><div><button type="button" data-cookie-choice="essential">Rejeitar não essenciais</button><button type="button" data-cookie-choice="analytics">Aceitar cookies</button></div></div></div>
+    }
+    <form id="csrf-form" hidden>@Html.AntiForgeryToken()</form>
+    <main>@RenderBody()</main>
+    <footer class="site-footer"><div class="footer-top"><div class="footer-intro"><a class="brand footer-brand" href="/"><img class="brand-logo" src="/images/logo.png" alt="Paula Souza Negócios Imobiliários" /></a><p>Boas histórias começam com o lugar certo.</p><a class="footer-contact" href="https://wa.me/5514981673727">Converse com nossa equipe</a></div><div><h3>Encontre</h3><a href="/imoveis">Todos os imóveis</a><a href="/imoveis?purpose=Venda">Comprar</a><a href="/imoveis?purpose=Locação">Alugar</a><a href="/imoveis?min=500001">Alto padrão</a></div><div><h3>Conte com a gente</h3>@if (User.Identity?.IsAuthenticated == true) { <a href="/conta/favoritos">Meus favoritos</a> } else { <a href="/conta/login">Minha conta</a> }<a href="/proprietario/login">Área do proprietário</a><a href="https://wa.me/5514981673727?text=Olá!%20Gostaria%20de%20encomendar%20um%20imóvel.">Encomende seu imóvel</a><a href="/contato">Contato</a></div><div><h3>Visite ou acompanhe</h3><p>Rua João Abo Arrage, 154<br />Bauru / SP</p><p>Atendimento: 08h às 18h</p><a href="https://www.instagram.com/imobiliariabauru/">Instagram</a><a href="https://www.facebook.com/paulasouzaimobiliariabauru">Facebook</a></div></div><div class="footer-bottom"><span>© Paula Souza Negócios Imobiliários</span><span>CRECI 35952J · Bauru e região</span></div></footer>
+    <a class="floating" href="https://wa.me/5514981673727" aria-label="Fale conosco pelo WhatsApp">WhatsApp</a>
+    <nav class="legal-links" aria-label="Informações legais"><a href="/privacidade">Política de privacidade</a><a href="/termos">Termos de uso</a></nav>
+    <script src="/js/site.js" asp-append-version="true"></script>
+</body>
+</html>
