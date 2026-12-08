@@ -23,16 +23,18 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 var storage = new CatalogStorage(builder.Environment, builder.Configuration);
+var connectionString = builder.Configuration.GetConnectionString("Default");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException("A conexão PostgreSQL é obrigatória. Configure ConnectionStrings:Default antes de iniciar o sistema.");
 if (!builder.Environment.IsDevelopment())
 {
  var hosts = builder.Configuration["AllowedHosts"];
  if (string.IsNullOrWhiteSpace(hosts) || hosts.Contains('*') || hosts.Split(';',StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Any(host=>host is "0.0.0.0" or "[::]")) throw new InvalidOperationException("Em produção, configure AllowedHosts com o domínio autorizado.");
- var users = builder.Configuration.GetSection("Admin:Users").GetChildren().ToList();
- if (users.Count == 0 || users.Any(u => string.IsNullOrWhiteSpace(u["Username"]) || string.IsNullOrWhiteSpace(u["PasswordHash"])))
-  throw new InvalidOperationException("Em produção, configure ao menos uma conta administrativa com hash de senha em segredos externos.");
 }
 // Registra o MVC, o repositório de imóveis e a autenticação por cookie.
 builder.Services.AddControllersWithViews();
+builder.Services.AddScoped<IPropertyDatabaseService, PropertyDatabaseService>();
+builder.Services.AddScoped<IDatabaseUserAccountService, DatabaseUserAccountService>();
 builder.Services.AddSingleton<RequestRateLimitService>();
 builder.Services.AddSingleton<DataDeletionRequestStorage>();
 builder.Services.AddSingleton<ConsentStorage>();
@@ -49,14 +51,33 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(optio
  options.MultipartHeadersLengthLimit = 16_384;
 });
 builder.Services.AddSingleton(storage);
-builder.Services.AddSingleton<IPropertyRepository, JsonPropertyRepository>();
+// O catálogo é exclusivamente PostgreSQL; não existe fallback para properties.json.
+builder.Services.AddSingleton<IPropertyRepository, DatabasePropertyRepository>();
 builder.Services.AddSingleton<AppointmentStorage>();
 builder.Services.AddSingleton<OwnerPropertyRequestStorage>();
-builder.Services.AddSingleton<CustomerAccountStorage>();
 builder.Services.AddSingleton<LeadStorage>();
+builder.Services.AddSingleton<AlertStorage>();
+builder.Services.AddSingleton<PropertyHistoryStorage>();
 builder.Services.AddHostedService<MonthlyOwnerReportService>();
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o=> { o.LoginPath="/admin/login"; o.Cookie.HttpOnly=true; o.Cookie.SameSite=SameSiteMode.Strict; o.Cookie.SecurePolicy=builder.Environment.IsDevelopment()?CookieSecurePolicy.SameAsRequest:CookieSecurePolicy.Always; o.ExpireTimeSpan=TimeSpan.FromHours(8); o.SlidingExpiration=false; o.Events.OnRedirectToLogin=ctx=>{ctx.Response.Redirect(ctx.Request.Path.StartsWithSegments("/proprietario")||ctx.Request.Path.StartsWithSegments("/anunciar-imovel")?"/proprietario/login":ctx.Request.Path.StartsWithSegments("/conta")?"/conta/login":"/admin/login");return Task.CompletedTask;}; });
+builder.Services.AddHostedService<DatabaseBackupService>();
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o=> { o.LoginPath="/admin/login"; o.Cookie.HttpOnly=true; o.Cookie.SameSite=SameSiteMode.Strict; o.Cookie.SecurePolicy=builder.Environment.IsDevelopment()?CookieSecurePolicy.SameAsRequest:CookieSecurePolicy.Always; o.ExpireTimeSpan=TimeSpan.FromHours(8); o.SlidingExpiration=false; o.Events.OnRedirectToLogin=ctx=>{if(ctx.Request.Path.StartsWithSegments("/api")){ctx.Response.StatusCode=StatusCodes.Status401Unauthorized;return Task.CompletedTask;}ctx.Response.Redirect(ctx.Request.Path.StartsWithSegments("/proprietario")||ctx.Request.Path.StartsWithSegments("/anunciar-imovel")?"/proprietario/login":ctx.Request.Path.StartsWithSegments("/conta")?"/conta/login":"/admin/login");return Task.CompletedTask;}; o.Events.OnRedirectToAccessDenied=ctx=>{if(ctx.Request.Path.StartsWithSegments("/api")){ctx.Response.StatusCode=StatusCodes.Status403Forbidden;return Task.CompletedTask;}ctx.Response.Redirect("/admin/login");return Task.CompletedTask;}; });
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("login", limiter =>
+    {
+        limiter.PermitLimit = 10;
+        limiter.Window = TimeSpan.FromMinutes(5);
+        limiter.QueueLimit = 0;
+    });
+    options.AddFixedWindowLimiter("public-form", limiter =>
+    {
+        limiter.PermitLimit = 30;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+});
 // Mantém qualquer sessão autenticada persistente por 30 dias, evitando novo cadastro/login a cada navegação ou reinício.
 builder.Services.PostConfigure<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme, options =>
 {
@@ -101,7 +122,7 @@ app.Use(async (context, next) => {
 });
 // A pasta configurada é a única origem de /uploads; arquivos ausentes não voltam ao wwwroot.
 app.Map("/uploads", uploads => uploads.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(storage.UploadsPath) }));
-app.UseStaticFiles(); app.UseRouting(); app.UseCors("ConfiguredOrigins"); app.UseMiddleware<RequestRateLimitMiddleware>(); app.UseAuthentication(); app.UseAuthorization();
+app.UseStaticFiles(); app.UseRouting(); app.UseCors("ConfiguredOrigins"); app.UseMiddleware<RequestRateLimitMiddleware>(); app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", utc = DateTime.UtcNow }));
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
 app.Run();

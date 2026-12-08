@@ -1,44 +1,18 @@
-using System.Text.Json;
-using PaulaSouza.Models;
+using Npgsql;
 
 namespace PaulaSouza.Services;
 
-public sealed class ConsentStorage(CatalogStorage storage)
+/// <summary>Registra o aceite dos termos diretamente vinculado ao usuário PostgreSQL.</summary>
+public sealed class ConsentStorage(IConfiguration configuration)
 {
     public const string TermsVersion = "1.0";
     public const string PrivacyVersion = "1.0";
-    private readonly object gate = new();
-    private readonly string path = Path.Combine(Path.GetDirectoryName(storage.CatalogPath)!, "consents.json");
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
-    private List<ConsentRecord>? cache;
+    private readonly string connectionString = configuration.GetConnectionString("Default") ?? throw new InvalidOperationException("ConnectionStrings:Default não foi configurada.");
 
-    public void RecordIfNeeded(string username, string role)
+    public async Task RecordIfNeededAsync(string username, string role, CancellationToken ct)
     {
-        lock (gate)
-        {
-            var records = cache ??= Read();
-            if (records.Any(record =>
-                record.Username.Equals(username, StringComparison.OrdinalIgnoreCase) &&
-                record.Role.Equals(role, StringComparison.OrdinalIgnoreCase) &&
-                record.TermsVersion == TermsVersion &&
-                record.PrivacyVersion == PrivacyVersion)) return;
-
-            records.Add(new ConsentRecord
-            {
-                Username = username,
-                Role = role,
-                TermsVersion = TermsVersion,
-                PrivacyVersion = PrivacyVersion,
-                AcceptedAtUtc = DateTimeOffset.UtcNow
-            });
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(records, Options));
-            File.Move(temporary, path, true);
-        }
+        await using var connection = new NpgsqlConnection(connectionString); await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand("INSERT INTO user_consents(user_id,terms_version,privacy_version,accepted_at_utc) SELECT u.id,@terms,@privacy,CURRENT_TIMESTAMP FROM users u INNER JOIN user_roles ur ON ur.user_id=u.id INNER JOIN roles r ON r.id=ur.role_id WHERE u.normalized_user_name=UPPER(@username) AND r.normalized_name=UPPER(@role) AND NOT EXISTS (SELECT 1 FROM user_consents c WHERE c.user_id=u.id AND c.terms_version=@terms AND c.privacy_version=@privacy)", connection);
+        command.Parameters.AddWithValue("username", username); command.Parameters.AddWithValue("role", role); command.Parameters.AddWithValue("terms", TermsVersion); command.Parameters.AddWithValue("privacy", PrivacyVersion); await command.ExecuteNonQueryAsync(ct);
     }
-
-    private List<ConsentRecord> Read() => File.Exists(path)
-        ? JsonSerializer.Deserialize<List<ConsentRecord>>(File.ReadAllText(path), Options) ?? []
-        : [];
 }

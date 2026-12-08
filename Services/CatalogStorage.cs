@@ -32,8 +32,8 @@ public sealed class CatalogStorage : IDisposable
         CatalogPath = Path.Combine(root, "data", "properties.json");
         UploadsPath = Path.Combine(root, "uploads");
         KeysPath = Path.Combine(root, "keys");
-        if (!File.Exists(CatalogPath) || !Directory.Exists(UploadsPath) || !Directory.Exists(KeysPath))
-            throw new InvalidOperationException("O armazenamento precisa conter data/properties.json e as pastas uploads e keys.");
+        if (!Directory.Exists(UploadsPath) || !Directory.Exists(KeysPath))
+            throw new InvalidOperationException("O armazenamento precisa conter as pastas uploads e keys. Os imóveis são lidos exclusivamente do PostgreSQL.");
 
         // O repositório JSON não coordena vários processos; impedir duas instâncias evita sobrescritas.
         instanceLock = new FileStream(Path.Combine(root, ".instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);

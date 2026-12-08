@@ -1,0 +1,28 @@
+@model CompareCatalog
+@{ ViewData["Title"] = "Comparar imóveis"; }
+<section class="tools-page compare-page">
+    <div class="tools-intro"><span class="eyebrow">COMPARADOR</span><h1>Compare imóveis</h1><p>Selecione até três imóveis para analisar preço, área e características lado a lado.</p></div>
+    @if (!Model.HasSelection)
+    {
+        <form class="compare-selection" id="compare-selection" action="/comparar" method="get">
+            <div class="compare-selection-head"><strong>Escolha os imóveis</strong><span id="compare-count">0 de 3 selecionados</span></div>
+            <div class="compare-grid">
+                @foreach (var p in Model.Items)
+                {
+                    <label class="compare-option"><input type="checkbox" value="@p.Code" data-compare-select /><img src="@(p.Photos.FirstOrDefault() ?? "/images/unavailable.svg")" alt="@p.Title" loading="lazy" /><span><strong>@p.Title</strong><small>@p.District · @p.City</small><b>@(p.Price > 0 ? p.Price.ToString("C0") : "Sob consulta")</b></span></label>
+                }
+            </div>
+            <input type="hidden" name="codes" id="compare-codes" />
+            <button class="btn" type="submit" id="compare-submit" disabled>Comparar selecionados</button>
+        </form>
+    }
+    else if (Model.Items.Count == 0)
+    {
+        <p>Não foi possível encontrar os imóveis selecionados.</p><a class="btn" href="/comparar">Escolher novamente</a>
+    }
+    else
+    {
+        <div class="compare-result-head"><p>@Model.Items.Count imóvel(is) selecionado(s). Esta é a comparação.</p><a class="outline" href="/comparar">Escolher outros imóveis</a></div>
+        <div class="compare-table-wrap"><table class="compare-table"><thead><tr><th>Critério</th>@foreach(var p in Model.Items){<th>@p.Title<br><small>@p.Code</small></th>}</tr></thead><tbody><tr><th>Finalidade</th>@foreach(var p in Model.Items){<td>@p.Purpose</td>}</tr><tr><th>Localização</th>@foreach(var p in Model.Items){<td>@p.District · @p.City</td>}</tr><tr><th>Preço</th>@foreach(var p in Model.Items){<td>@(p.Price > 0 ? p.Price.ToString("C0") : "Sob consulta")</td>}</tr><tr><th>Área</th>@foreach(var p in Model.Items){<td>@(p.Area > 0 ? $"{p.Area} m²" : "Não informado")</td>}</tr><tr><th>Quartos</th>@foreach(var p in Model.Items){<td>@p.Bedrooms</td>}</tr><tr><th>Suítes</th>@foreach(var p in Model.Items){<td>@p.Suites</td>}</tr><tr><th>Banheiros</th>@foreach(var p in Model.Items){<td>@p.Bathrooms</td>}</tr><tr><th>Vagas</th>@foreach(var p in Model.Items){<td>@p.Parking</td>}</tr><tr><th></th>@foreach(var p in Model.Items){<td><a class="more" href="/imovel/@p.Code">Ver detalhes ↗</a></td>}</tr></tbody></table></div>
+    }
+</section>

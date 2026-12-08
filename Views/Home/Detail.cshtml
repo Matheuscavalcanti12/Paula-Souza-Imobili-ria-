@@ -1,6 +1,59 @@
 @model Property
-@{ViewData["Title"]=Model.Title;}
-<section class="section"><a href="/imoveis">← Voltar aos imóveis</a><p class="eyebrow">@Model.Code · @Model.Purpose</p><h1>@Model.Title</h1><p>@Model.District · @Model.City</p>
-<div class="gallery"><img id="main-photo" src="@(Model.Photos.FirstOrDefault() ?? "/images/unavailable.svg")" alt="Fotografia do anúncio" /><div class="thumbs">@foreach(var photo in Model.Photos){<button type="button" data-photo="@photo"><img src="@photo" alt="Ampliar fotografia" /></button>}</div></div>
-<div class="detail-grid"><div><h2>Sobre o imóvel</h2><button class="favorite detail-favorite" type="button" data-favorite-code="@Model.Code" aria-label="Favoritar imóvel @Model.Title" aria-pressed="false">☆ Favoritar</button><p class="property-description">@PropertyDescriptionService.Build(Model)</p><p class="spec">@(Model.Area > 0 ? $"{Model.Area} m²" : "Área a consultar") · @Model.Bedrooms quartos · @Model.Bathrooms banheiros · @(Model.Parking < 0 ? "Vagas: consultar" : $"{Model.Parking} vagas")</p><button class="outline" id="share">Copiar link</button><span id="share-status" role="status"></span></div><aside class="contact-card"><span class="eyebrow">@(Model.AdditionalPurpose=="Locação" ? "Venda e locação" : Model.Purpose)</span><h2>@(Model.Price > 0 ? Model.Price.ToString("C0") : "Sob consulta")</h2><p>Valores e disponibilidade sujeitos à confirmação.</p><a class="outline" href="https://wa.me/5514981673727?text=@Uri.EscapeDataString("Olá! Tenho interesse no imóvel " + Model.Code)">Falar com a imobiliária</a></aside></div>
-<section class="form-card"><h2>Agende uma visita</h2><p>Escolha um horário e a imobiliária receberá os dados para confirmar pelo WhatsApp.</p><form method="post" action="/imovel/@Model.Code/agendar">@Html.AntiForgeryToken()<div class="form-grid"><label>Nome *<input name="name" required maxlength="120" /></label><label>Telefone *<input name="phone" required maxlength="30" /></label><label>E-mail<input name="email" type="email" maxlength="180" /></label><label>Data *<input name="date" type="date" required min="@DateTime.Today.ToString("yyyy-MM-dd")" /></label><label>Horário *<input name="time" type="time" required /></label></div><label class="consent-check"><input name="consent" type="checkbox" value="true" required /> Autorizo o uso destes dados para atendimento desta solicitação, conforme a <a href="/privacidade">política de privacidade</a>.</label><button class="btn" type="submit">Solicitar visita</button></form></section></section>
+@{ViewData["Title"] = Model.Title; var pricePerMeter = Model.Area > 0 && Model.Price > 0 ? Model.Price / (decimal)Model.Area : 0;}
+
+<div class="property-detail">
+    <div class="detail-heading">
+        <a class="detail-back" href="/imoveis">← Voltar aos imóveis</a>
+        <div class="detail-heading-line"><span class="eyebrow">@Model.Code · @Model.Purpose</span><span class="detail-place-mark">Bauru e região</span></div>
+        <h1>@Model.Title</h1>
+        <p class="detail-location">@Model.District · @Model.City</p>
+    </div>
+    <div class="gallery">
+        <img id="main-photo" src="@(Model.Photos.FirstOrDefault() ?? "/images/unavailable.svg")" alt="Fotografia do anúncio" />
+        <div class="thumbs">@foreach (var photo in Model.Photos) { <button type="button" data-photo="@photo"><img src="@photo" alt="Ampliar fotografia" /></button> }</div>
+    </div>
+    <div class="detail-grid reference-detail">
+        <div class="detail-copy">
+            <section class="price-summary" aria-label="Resumo de valores"><span class="property-purpose">@Model.Purpose</span><strong>@(Model.Price > 0 ? Model.Price.ToString("C0") : "Sob consulta")</strong>@if (pricePerMeter > 0) { <span class="price-per-meter">Valor do m² @pricePerMeter.ToString("C0")</span> }</section>
+            <div class="amenities" aria-label="Características do imóvel">
+                <div class="amenity"><span class="amenity-icon area-icon" aria-hidden="true"></span><span>Área do terreno<strong>@(Model.LandArea > 0 ? $"{Model.LandArea:0} m²" : Model.Area > 0 ? $"{Model.Area:0} m²" : "A consultar")</strong></span></div>
+                @if (Model.Bedrooms > 0) { <div class="amenity"><span class="amenity-icon bed-icon" aria-hidden="true"></span><span>Quartos<strong>@Model.Bedrooms</strong></span></div> }
+                @if (Model.Bathrooms > 0) { <div class="amenity"><span class="amenity-icon bath-icon" aria-hidden="true"></span><span>Banheiros<strong>@Model.Bathrooms</strong></span></div> }
+                @if (Model.Parking > 0) { <div class="amenity"><span class="amenity-icon car-icon" aria-hidden="true"></span><span>Vagas<strong>@Model.Parking</strong></span></div> }
+            </div>
+            <section class="description-section"><h2>Descrição</h2><p class="property-description">@PropertyDescriptionService.Build(Model)</p></section>
+        </div>
+        <aside class="detail-sidebar">
+            <section class="contact-card reference-contact">
+                <h2>Fale com a imobiliária</h2>
+                <div class="contact-tabs" role="tablist" aria-label="Forma de contato">
+                    <button class="is-active" type="button" role="tab" aria-selected="true" data-contact-tab="message">Mensagem <span class="bubble-icon" aria-hidden="true"></span></button>
+                    <button type="button" role="tab" aria-selected="false" data-contact-tab="visit">Agendar visita</button>
+                </div>
+                <div class="contact-panel is-active" data-contact-panel="message">
+                    <form class="contact-form" data-whatsapp-form>
+                        <input type="hidden" name="text" value="Olá! Tenho interesse no imóvel @Model.Code" />
+                        <label><span class="sr-only">Nome</span><input name="name" required placeholder="Nome*" /></label>
+                        <label class="phone-field"><span class="country-code">+55</span><span class="sr-only">Telefone</span><input name="phone" required placeholder="Telefone*" /></label>
+                        <label><span class="sr-only">E-mail</span><input name="email" type="email" placeholder="E-mail*" /></label>
+                        <label><span class="sr-only">Mensagem</span><textarea name="message" rows="3">Olá! Tenho interesse no imóvel @Model.Code. Poderia me passar mais informações?</textarea></label>
+                        <div class="contact-consents"><label class="contact-consent"><input type="checkbox" name="termsAccepted" required /><span>Concordo com os <a href="/termos">termos de uso</a></span></label><label class="contact-consent"><input type="checkbox" name="privacyAccepted" required /><span>Concordo com a <a href="/privacidade">política de privacidade</a></span></label></div>
+                        <button class="contact-submit" type="submit">Enviar mensagem</button>
+                    </form>
+                </div>
+                <div class="contact-panel" data-contact-panel="visit" hidden>
+                    <form class="contact-form" method="post" action="/imovel/@Model.Code/agendar">
+                        @Html.AntiForgeryToken()
+                        <label><span class="sr-only">Nome</span><input name="name" required maxlength="120" placeholder="Nome*" /></label>
+                        <label class="phone-field"><span class="country-code">+55</span><span class="sr-only">Telefone</span><input name="phone" required maxlength="30" placeholder="Telefone*" /></label>
+                        <label><span class="sr-only">E-mail</span><input name="email" type="email" maxlength="180" placeholder="E-mail*" /></label>
+                        <div class="visit-fields"><label>Data *<input name="date" type="date" required min="@DateTime.Today.ToString("yyyy-MM-dd")" /></label><label>Horário *<input name="time" type="time" required /></label></div>
+                        <div class="contact-consents"><label class="contact-consent"><input type="checkbox" name="termsAccepted" required /><span>Concordo com os <a href="/termos">termos de uso</a></span></label><label class="contact-consent"><input type="checkbox" name="privacyAccepted" required /><span>Concordo com a <a href="/privacidade">política de privacidade</a></span></label></div>
+                        <button class="contact-submit" type="submit">Solicitar visita</button>
+                    </form>
+                </div>
+            </section>
+            <section class="agency-card"><span class="agency-avatar"><img src="/images/paula-retrato.png" alt="Paula Souza" loading="lazy" decoding="async" /></span><div><strong>Paula Souza Imobiliária Bauru</strong><span>CRECI: 162699</span></div><a class="agency-phone" href="https://wa.me/5514981673727?text=Olá!%20Gostaria%20de%20falar%20sobre%20um%20imóvel." target="_blank" rel="noopener" aria-label="Falar com Paula Souza pelo WhatsApp">(14) 98167-3727</a></section>
+        </aside>
+    </div>
+</div>

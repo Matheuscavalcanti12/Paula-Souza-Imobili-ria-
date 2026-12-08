@@ -8,7 +8,7 @@ using System.Globalization;
 namespace PaulaSouza.Controllers;
 
 // Páginas públicas e captação de leads de visita/proprietário.
-public class HomeController(IPropertyRepository repo, AppointmentStorage appointments, OwnerPropertyRequestStorage ownerRequests, CatalogStorage storage, LeadStorage leads, IWebHostEnvironment environment) : Controller
+public class HomeController(IPropertyRepository repo, AppointmentStorage appointments, OwnerPropertyRequestStorage ownerRequests, CatalogStorage storage, LeadStorage leads, AlertStorage alerts, IWebHostEnvironment environment) : Controller
 {
     public IActionResult Index() { var all = repo.GetAll().Where(x => x.Status == "Publicado").ToList(); return View(new Catalog(all.Where(x => x.Featured).ToList(), all)); }
     [Route("imoveis")]
@@ -28,11 +28,19 @@ public class HomeController(IPropertyRepository repo, AppointmentStorage appoint
         q = sort switch { "price" => q.OrderBy(x => PriceFor(x) == 0).ThenBy(x => PriceFor(x)), "price-desc" => q.OrderByDescending(x => PriceFor(x)), _ => q.OrderByDescending(x => x.Featured) };
         return View(new Catalog(q.ToList(), all, purpose ?? "", type ?? "", location ?? "", code ?? "", min, max, bedrooms, sort ?? ""));
     }
-    [Route("imovel/{id}")] public IActionResult Detail(string id) { var p = repo.GetAll().FirstOrDefault(x => x.Status == "Publicado" && x.Code.Equals(id, StringComparison.OrdinalIgnoreCase)); if (p is null) return NotFound(); var consented = Request.Cookies.TryGetValue("paula_cookie_consent_v5", out var consent) && consent == "analytics"; var cookie = $"viewed_{p.Code}"; var unique = consented && !Request.Cookies.ContainsKey(cookie); if (consented) repo.RegisterView(p.Code, unique); if (unique) Response.Cookies.Append(cookie, "1", new CookieOptions { MaxAge = TimeSpan.FromDays(30), HttpOnly = true, Secure = !environment.IsDevelopment(), SameSite = SameSiteMode.Lax }); return View(p with { ViewCount = p.ViewCount + (consented ? 1 : 0), UniqueViewerCount = p.UniqueViewerCount + (unique ? 1 : 0) }); }
-    [HttpPost("imovel/{id}/agendar"), ValidateAntiForgeryToken, EnableRateLimiting("public-form")]
-    public IActionResult Schedule(string id, string? name, string? email, string? phone, DateTime date, string? time, bool consent)
+    [Route("comparar")]
+    public IActionResult Compare(string? codes)
     {
-        var p = repo.GetAll().FirstOrDefault(x => x.Status == "Publicado" && x.Code.Equals(id, StringComparison.OrdinalIgnoreCase)); if (p is null) return NotFound(); if (!consent || string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(phone) || name.Length > 120 || phone.Length > 30 || (email?.Length ?? 0) > 180 || (time?.Length ?? 0) > 20 || (!string.IsNullOrWhiteSpace(email) && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)) || date.Date < DateTime.Today) return RedirectToAction(nameof(Detail), new { id });
+        var selected = (codes ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToArray();
+        var all = repo.GetAll().Where(x => x.Status == "Publicado").ToList();
+        var items = selected.Length > 0 ? all.Where(x => selected.Contains(x.Code, StringComparer.OrdinalIgnoreCase)).ToList() : all.Take(60).ToList();
+        return View(new CompareCatalog(items, selected.Length > 0));
+    }
+    [Route("imovel/{id}")] public IActionResult Detail(string id) { var p = repo.GetAll().FirstOrDefault(x => x.Status == "Publicado" && x.Code.Equals(id, StringComparison.OrdinalIgnoreCase)); if (p is null) return NotFound(); var consented = Request.Cookies.TryGetValue("paula_cookie_consent_v7", out var consent) && consent == "analytics"; var cookie = $"viewed_{p.Code}"; var unique = consented && !Request.Cookies.ContainsKey(cookie); if (consented) repo.RegisterView(p.Code, unique); if (unique) Response.Cookies.Append(cookie, "1", new CookieOptions { MaxAge = TimeSpan.FromDays(30), HttpOnly = true, Secure = !environment.IsDevelopment(), SameSite = SameSiteMode.Lax }); return View(p with { ViewCount = p.ViewCount + (consented ? 1 : 0), UniqueViewerCount = p.UniqueViewerCount + (unique ? 1 : 0) }); }
+    [HttpPost("imovel/{id}/agendar"), ValidateAntiForgeryToken, EnableRateLimiting("public-form")]
+    public IActionResult Schedule(string id, string? name, string? email, string? phone, DateTime date, string? time)
+    {
+        var p = repo.GetAll().FirstOrDefault(x => x.Status == "Publicado" && x.Code.Equals(id, StringComparison.OrdinalIgnoreCase)); if (p is null) return NotFound(); if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(phone) || name.Length > 120 || phone.Length > 30 || (email?.Length ?? 0) > 180 || (time?.Length ?? 0) > 20 || (!string.IsNullOrWhiteSpace(email) && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)) || date.Date < DateTime.Today) return RedirectToAction(nameof(Detail), new { id });
         var a = new Appointment(p.Code, p.Title, name.Trim(), email?.Trim() ?? "", phone.Trim(), date.Date, time?.Trim() ?? "", DateTime.UtcNow); appointments.Add(a); leads.Add(new Lead { Name = a.Name, Email = a.Email, Phone = a.Phone, Source = "Agendamento de visita", PropertyCode = p.Code, PropertyTitle = p.Title, Message = $"Visita solicitada para {a.Date:dd/MM/yyyy} às {a.Time}." });
         var message = $"Nova visita - {p.Code} - {p.Title}. Cliente: {a.Name}. Telefone: {a.Phone}. Email: {a.Email}. Data: {a.Date:dd/MM/yyyy} às {a.Time}."; return Redirect("https://wa.me/5514981673727?text=" + Uri.EscapeDataString(message));
     }
@@ -58,6 +66,11 @@ public class HomeController(IPropertyRepository repo, AppointmentStorage appoint
         ownerRequests.Add(form); leads.Add(new Lead { Name = form.OwnerName, Email = form.OwnerEmail, Phone = form.OwnerPhone, Source = "Formulário de proprietário", PropertyTitle = form.Title, Message = $"Imóvel para {form.Purpose} em {form.District}, {form.City}." }); TempData["OwnerSuccess"] = "Recebemos os dados do seu imóvel. Nossa equipe fará a conferência e entrará em contato."; return RedirectToAction(nameof(OwnerForm));
     }
     [Route("contato")] public IActionResult Contact() => View();
+    [Route("financiamento")] public IActionResult Financing() => View();
+    [HttpGet("alertas")] public IActionResult Alerts() => View();
+    [HttpPost("alertas"), ValidateAntiForgeryToken, EnableRateLimiting("public-form")]
+    public IActionResult SubscribeAlert(string email, string? purpose, string? type, string? location, decimal? maxPrice, int? bedrooms)
+    { if (string.IsNullOrWhiteSpace(email) || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email) || email.Length > 180) return View("Alerts"); alerts.Add(new PropertyAlert { Email = email.Trim(), Purpose = purpose?.Trim() ?? "", Type = type?.Trim() ?? "", Location = location?.Trim() ?? "", MaxPrice = maxPrice, Bedrooms = bedrooms }); return View("Alerts", true); }
     [Route("privacidade")] public IActionResult Privacy() => View();
     [Route("termos")] public IActionResult Terms() => View();
     [Route("erro")] public IActionResult Error() => StatusCode(500, "Ocorreu um problema ao processar a solicitação.");

@@ -9,7 +9,7 @@ using System.Security.Claims;
 
 // Conta do cliente para favoritos sincronizados e preferências persistentes.
 [Route("conta")]
-public class CustomerController(CustomerAccountStorage accounts, IPropertyRepository properties, DataDeletionRequestStorage deletionRequests, ConsentStorage consents) : Controller
+public class CustomerController(IDatabaseUserAccountService accounts, IPropertyRepository properties, DataDeletionRequestStorage deletionRequests, ConsentStorage consents) : Controller
 {
     private static readonly PasswordHasher<string> Hasher = new();
     [HttpGet("login"), AllowAnonymous] public IActionResult Login(string? returnUrl = null) { ViewBag.ReturnUrl = returnUrl; return View(); }
@@ -23,9 +23,9 @@ public class CustomerController(CustomerAccountStorage accounts, IPropertyReposi
             return View();
         }
         if ((username?.Length ?? 0) > 180 || (password?.Length ?? 0) > 1024) { ModelState.AddModelError("", "E-mail ou senha inválidos."); ViewBag.ReturnUrl = returnUrl; return View(); }
-        username = (username ?? "").Trim().ToLowerInvariant(); var account = accounts.Find(username);
-        if (account is null || Hasher.VerifyHashedPassword(username, account.PasswordHash, password ?? "") == PasswordVerificationResult.Failed) { ModelState.AddModelError("", "E-mail ou senha inválidos."); ViewBag.ReturnUrl = returnUrl; return View(); }
-        consents.RecordIfNeeded(username, "Customer");
+        username = (username ?? "").Trim().ToLowerInvariant();
+        if (!await accounts.VerifyAsync(username, password ?? "", "Customer", HttpContext.RequestAborted)) { ModelState.AddModelError("", "E-mail ou senha inválidos."); ViewBag.ReturnUrl = returnUrl; return View(); }
+        await consents.RecordIfNeededAsync(username, "Customer", HttpContext.RequestAborted);
         await SignIn(username); return LocalRedirect(returnUrl is { Length: > 0 } && Url.IsLocalUrl(returnUrl) ? returnUrl : "/");
     }
     [HttpGet("cadastro"), AllowAnonymous] public IActionResult Register() => View();
@@ -37,19 +37,19 @@ public class CustomerController(CustomerAccountStorage accounts, IPropertyReposi
         if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(username)) ModelState.AddModelError("username", "Informe um e-mail válido.");
         if (password.Length < 8) ModelState.AddModelError("password", "A senha deve ter pelo menos 8 caracteres.");
         if (password != confirmation) ModelState.AddModelError("confirmation", "As senhas não conferem.");
-        if (!ModelState.IsValid || !accounts.Add(new PaulaSouza.Models.CustomerAccount { Username = username, PasswordHash = Hasher.HashPassword(username, password) })) { if (ModelState.IsValid) ModelState.AddModelError("username", "Este e-mail já possui uma conta."); return View(); }
+        if (!ModelState.IsValid || !await accounts.AddCustomerAsync(new PaulaSouza.Models.CustomerAccount { Username = username, PasswordHash = Hasher.HashPassword(username, password) }, HttpContext.RequestAborted)) { if (ModelState.IsValid) ModelState.AddModelError("username", "Este e-mail já possui uma conta."); return View(); }
         await SignIn(username); return RedirectToAction("Index", "Home");
     }
     [HttpPost("sair"), Authorize(Roles = "Customer"), ValidateAntiForgeryToken] public async Task<IActionResult> Logout() { await HttpContext.SignOutAsync(); return RedirectToAction("Index", "Home"); }
-    [HttpGet("favoritos"), Authorize(Roles = "Customer,Owner")] public IActionResult FavoritesPage()
+    [HttpGet("favoritos"), Authorize(Roles = "Customer,Owner")] public async Task<IActionResult> FavoritesPage()
     {
-        var favoriteCodes = accounts.GetFavorites(User.Identity!.Name!);
+        var favoriteCodes = await accounts.GetFavoritesAsync(User.Identity!.Name!, HttpContext.RequestAborted);
         var items = properties.GetAll().Where(x => x.Status == "Publicado" && favoriteCodes.Contains(x.Code, StringComparer.OrdinalIgnoreCase)).ToList();
         return View("Favorites", items);
     }
-    [HttpGet("favoritos.json"), Authorize(Roles = "Customer,Owner")] public IActionResult Favorites() => Json(accounts.GetFavorites(User.Identity!.Name!));
-    [HttpPost("favoritos/{code}"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken] public IActionResult AddFavorite(string code) { if (!properties.GetAll().Any(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase))) return NotFound(); accounts.SetFavorite(User.Identity!.Name!, code, true); return Ok(); }
-    [HttpDelete("favoritos/{code}"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken] public IActionResult RemoveFavorite(string code) { accounts.SetFavorite(User.Identity!.Name!, code, false); return Ok(); }
+    [HttpGet("favoritos.json"), Authorize(Roles = "Customer,Owner")] public async Task<IActionResult> Favorites() => Json(await accounts.GetFavoritesAsync(User.Identity!.Name!, HttpContext.RequestAborted));
+    [HttpPost("favoritos/{code}"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken] public async Task<IActionResult> AddFavorite(string code) { if (!properties.GetAll().Any(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase))) return NotFound(); await accounts.SetFavoriteAsync(User.Identity!.Name!, code, true, HttpContext.RequestAborted); return Ok(); }
+    [HttpDelete("favoritos/{code}"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken] public async Task<IActionResult> RemoveFavorite(string code) { await accounts.SetFavoriteAsync(User.Identity!.Name!, code, false, HttpContext.RequestAborted); return Ok(); }
     [HttpPost("exclusao"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken]
     public async Task<IActionResult> RequestDeletion()
     {

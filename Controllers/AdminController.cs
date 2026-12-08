@@ -10,21 +10,19 @@ using System.Security.Claims;
 
 // Controla o acesso restrito, a listagem e o cadastro de imóveis.
 [Route("admin")]
-public class AdminController(IPropertyRepository repo, AppointmentStorage appointments, OwnerPropertyRequestStorage ownerRequests, LeadStorage leads, IConfiguration config, CatalogStorage storage, ILogger<AdminController> logger, ConsentStorage consents) : Controller {
+public class AdminController(IPropertyRepository repo, AppointmentStorage appointments, OwnerPropertyRequestStorage ownerRequests, LeadStorage leads, PropertyHistoryStorage history, IDatabaseUserAccountService accounts, CatalogStorage storage, ILogger<AdminController> logger, ConsentStorage consents) : Controller {
  private static readonly PasswordHasher<string> Hasher = new();
  private static readonly string DummyHash = Hasher.HashPassword("admin", Guid.NewGuid().ToString("N"));
  [HttpGet("login"), AllowAnonymous] public IActionResult Login()=>View();
  [HttpPost("login"), AllowAnonymous, ValidateAntiForgeryToken, EnableRateLimiting("login")]
  public async Task<IActionResult> Login(string username,string password,bool termsAccepted = false,bool privacyAccepted = false) {
   if (!termsAccepted || !privacyAccepted) { ModelState.AddModelError("consent", "É obrigatório ler e aceitar os Termos de Uso e a Política de Privacidade para entrar."); return View(); }
-  // As contas vêm da configuração; apenas hashes de senha devem ser armazenados.
+  // A conta e o hash são consultados no PostgreSQL.
   if ((username?.Length ?? 0)>100 || (password?.Length ?? 0)>1024) { ModelState.AddModelError("", "Usuário ou senha inválidos."); return View(); }
-  var user=config.GetSection("Admin:Users").GetChildren().FirstOrDefault(x=>string.Equals(x["Username"],username,StringComparison.OrdinalIgnoreCase));
-  var hash=user?["PasswordHash"];
-  var valid=false; try { var verification=Hasher.VerifyHashedPassword("admin",hash??DummyHash,password??""); valid=hash is not null && verification!=PasswordVerificationResult.Failed; } catch(FormatException) { }
+  var valid=await accounts.VerifyAsync(username ?? "", password ?? "", "Admin", HttpContext.RequestAborted);
   if(!valid) { logger.LogWarning("Tentativa de autenticação administrativa recusada."); ModelState.AddModelError("", "Usuário ou senha inválidos."); return View(); }
-  consents.RecordIfNeeded(user!["Username"]!, "Admin");
-  var identity=new ClaimsIdentity(new[]{new Claim(ClaimTypes.Name,user!["Username"]!),new Claim(ClaimTypes.Role,"Admin")},CookieAuthenticationDefaults.AuthenticationScheme);
+  await consents.RecordIfNeededAsync(username!, "Admin", HttpContext.RequestAborted);
+  var identity=new ClaimsIdentity(new[]{new Claim(ClaimTypes.Name,username!),new Claim(ClaimTypes.Role,"Admin")},CookieAuthenticationDefaults.AuthenticationScheme);
   await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,new ClaimsPrincipal(identity)); logger.LogInformation("Sessão administrativa iniciada."); return RedirectToAction(nameof(Index));
  }
  [HttpPost("sair"), Authorize(Roles="Admin"), ValidateAntiForgeryToken] public async Task<IActionResult> Logout(){await HttpContext.SignOutAsync();return RedirectToAction("Index","Home");}
@@ -47,6 +45,7 @@ public class AdminController(IPropertyRepository repo, AppointmentStorage appoin
   return RedirectToAction(nameof(OwnerRequests));
  }
  [HttpGet("leads"), Authorize(Roles="Admin")] public IActionResult Leads()=>View(leads.GetAll());
+ [HttpGet("historico/{code}"), Authorize(Roles="Admin")] public IActionResult History(string code)=>View(history.Get(code));
  [HttpPost("leads/{id}/status"), Authorize(Roles="Admin"), ValidateAntiForgeryToken] public IActionResult LeadStatus(string id,string status,string? notes){leads.UpdateStatus(id,status,notes??"");return RedirectToAction(nameof(Leads));}
  [HttpGet("editar/{code}"), Authorize(Roles="Admin")] public IActionResult Edit(string code){var p=repo.GetAll().FirstOrDefault(x=>x.Code.Equals(code,StringComparison.OrdinalIgnoreCase)); if(p is null)return NotFound(); ViewBag.OriginalCode=p.Code; ViewBag.Photos=p.Photos; var form=PropertyForm.From(p); form.OwnerName=p.OwnerName; form.OwnerPhone=p.OwnerPhone; form.OwnerEmail=p.OwnerEmail; form.ExactAddress=p.ExactAddress; return View("Form",form);}
  [HttpPost("salvar"), Authorize(Roles="Admin"), ValidateAntiForgeryToken, RequestSizeLimit(52_428_800)]
@@ -69,7 +68,7 @@ public class AdminController(IPropertyRepository repo, AppointmentStorage appoin
   try { foreach(var (data,ext) in buffers) { var name=Guid.NewGuid().ToString("N")+ext; var path=Path.Combine(dir,name); await System.IO.File.WriteAllBytesAsync(path,data); created.Add(path); photos.Add("/uploads/"+name); }
   var p=new Property(form.Code.Trim(),form.Title.Trim(),form.Purpose,form.Type.Trim(),form.City.Trim(),form.District.Trim(),form.Region??"",form.Condo??"",form.Price,form.Area,form.Bedrooms,form.Bathrooms,form.Parking,form.Description.Trim(),photos.ToArray(),form.Featured,previous?.SourceUrl??""){Status=form.Status,Suites=form.Suites,LandArea=form.LandArea,CondoFee=form.CondoFee,PropertyTax=form.PropertyTax,AdditionalPurpose=form.AlsoForRent?"Locação":"",RentPrice=form.AlsoForRent?form.RentPrice:null,Amenities=previous?.Amenities??[],SourceUpdatedAt=previous?.SourceUpdatedAt??"",PropertyTaxPeriod=previous?.PropertyTaxPeriod??"MONTHLY",CondoDescription=previous?.CondoDescription??"",VideoUrl=previous?.VideoUrl??""};
    p = p with { OwnerName=form.OwnerName?.Trim()??"", OwnerPhone=form.OwnerPhone?.Trim()??"", OwnerEmail=form.OwnerEmail?.Trim()??"", ExactAddress=form.ExactAddress?.Trim()??"", ViewCount=previous?.ViewCount??0, UniqueViewerCount=previous?.UniqueViewerCount??0, LastMonthlyReportAt=previous?.LastMonthlyReportAt };
-   repo.Save(p,previous?.Code); savedSuccessfully=true;
+   repo.Save(p,previous?.Code); history.Add(new PropertyHistory { Code=p.Code, Action=previous is null?"Criado":"Atualizado", Title=p.Title, Status=p.Status, User=User.Identity?.Name??"admin" }); savedSuccessfully=true;
   } catch(InvalidOperationException ex) { ModelState.AddModelError("",ex.Message); ViewBag.OriginalCode=originalCode; ViewBag.Photos=previous?.Photos; return View("Form",form); }
   finally { if(!savedSuccessfully) foreach(var path in created) { try { System.IO.File.Delete(path); } catch(IOException) { logger.LogError("Não foi possível remover uma foto temporária após falha no cadastro."); } catch(UnauthorizedAccessException) { logger.LogError("Não foi possível remover uma foto temporária após falha no cadastro."); } } }
   logger.LogInformation("Imóvel {PropertyCode} salvo pelo administrador {Administrator}.",form.Code,User.Identity?.Name);

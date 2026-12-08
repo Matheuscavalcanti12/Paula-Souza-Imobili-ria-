@@ -1,8 +1,46 @@
-@* Página inicial: apresentação, busca, destaques e serviços. *@
 @model Catalog
-@{ViewData["Title"]="Encontre seu próximo lar";}
-<section class="hero"><div class="hero-content"><span class="eyebrow">BAURU E REGIÃO · NEGÓCIOS IMOBILIÁRIOS</span><h1>Mais que imóveis.<br><em>Novos começos.</em></h1><p>O lugar certo para viver seus planos começa com uma boa conversa.</p><a class="hero-link" href="/imoveis">Conheça nossos imóveis <span>↗</span></a></div><div class="hero-portrait"><img src="/images/paula-retrato.png" alt="Paula Souza"></div></section><div class="search-wrap"><partial name="_Search" model="Model"/></div>
-<section class="section"><div class="section-head"><div><span class="eyebrow">CURADORIA PAULA SOUZA</span><h2>Imóveis em destaque</h2><p>Conheça possibilidades para cada momento da sua vida.</p></div><a class="outline" href="/imoveis">Ver todos os imóveis ↗</a></div><div class="cards">@foreach(var p in Model.Items){<partial name="_Card" model="p"/>}</div></section>
-<section class="section explore"><span class="eyebrow">ENCONTRE DO SEU JEITO</span><h2>Descubra outras possibilidades</h2><p>Explore nossos imóveis por categoria ou localização.</p><div class="explore-groups">
-<partial name="_ExploreLinks" /></div></section>
-<section class="section services"><span class="eyebrow">ESTAMOS COM VOCÊ</span><h2>Do primeiro passo à chave.</h2><div class="cards"><article><span>01</span><h3>Encomende seu imóvel</h3><p>Conte o que procura para nossa equipe.</p><a href="https://wa.me/5514981673727?text=Ol%C3%A1%21%20Gostaria%20de%20encomendar%20um%20im%C3%B3vel.">Começar ↗</a></article><article><span>02</span><h3>Financiamento</h3><p>Conheça as opções de crédito imobiliário.</p><a href="https://wa.me/5514981673727?text=Ol%C3%A1%21%20Gostaria%20de%20informa%C3%A7%C3%B5es%20sobre%20financiamento.">Saiba mais ↗</a></article></div></section>
+@{ViewData["Title"] = "Encontre seu próximo lar";}
+
+<div class="homepage">
+    <section class="hero">
+        <div class="hero-content">
+            <span class="eyebrow">BAURU E REGIÃO · NEGÓCIOS IMOBILIÁRIOS</span>
+            <h1>Um lugar para<br><em>viver bem.</em></h1>
+            <p>Imóveis escolhidos para acompanhar o próximo capítulo da sua história, com atendimento próximo em Bauru e região.</p>
+            <div class="hero-actions">
+                <a class="hero-link" href="/imoveis">Explorar imóveis <span>↗</span></a>
+                <span class="hero-note">@Model.All.Count imóveis publicados no catálogo</span>
+            </div>
+        </div>
+        <div class="hero-portrait"><img src="/images/paula-retrato.png" alt="Paula Souza"></div>
+        <div class="hero-route" aria-hidden="true"><span></span><small>BAURU · SP</small></div>
+    </section>
+
+    <div class="search-wrap"><partial name="_Search" model="Model" /></div>
+
+    <section class="section featured-section">
+        <div class="section-head">
+            <div><span class="eyebrow">CURADORIA PAULA SOUZA</span><h2>Imóveis em destaque</h2><p>Possibilidades reais para diferentes momentos da vida.</p></div>
+            <a class="outline" href="/imoveis">Ver todos os imóveis ↗</a>
+        </div>
+        <div class="cards">@foreach (var p in Model.Items) { <partial name="_Card" model="p" /> }</div>
+    </section>
+
+    <section class="section explore">
+        <span class="eyebrow">ENCONTRE DO SEU JEITO</span>
+        <h2>O endereço certo começa por uma boa escolha.</h2>
+        <p>Explore o catálogo por categoria ou localização.</p>
+        <div class="explore-groups"><partial name="_ExploreLinks" /></div>
+    </section>
+
+    <section class="section services">
+        <span class="eyebrow">ESTAMOS COM VOCÊ</span>
+        <h2>Do primeiro passo à chave.</h2>
+        <div class="cards">
+            <article><span>01</span><h3>Encomende seu imóvel</h3><p>Conte o que procura para nossa equipe.</p><a href="https://wa.me/5514981673727?text=Ol%C3%A1%21%20Gostaria%20de%20encomendar%20um%20im%C3%B3vel.">Começar ↗</a></article>
+            <article><span>02</span><h3>Financiamento</h3><p>Faça uma estimativa de parcelas e conheça as opções de crédito imobiliário.</p><a href="/financiamento">Simular ↗</a></article>
+            <article><span>03</span><h3>Comparar imóveis</h3><p>Coloque até três opções lado a lado e decida com mais clareza.</p><a href="/comparar">Comparar agora ↗</a></article>
+            <article><span>04</span><h3>Criar alerta</h3><p>Informe o que procura e receba oportunidades compatíveis.</p><a href="/alertas">Criar alerta ↗</a></article>
+        </div>
+    </section>
+</div>
