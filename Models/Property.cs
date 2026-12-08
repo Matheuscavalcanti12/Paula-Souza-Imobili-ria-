@@ -18,6 +18,7 @@ public record Property(string Code,string Title,string Purpose,string Type,strin
  public string OwnerPhone { get; init; } = "";
  public string OwnerEmail { get; init; } = "";
  public string ExactAddress { get; init; } = "";
+ public Dictionary<string,string> Extra { get; init; } = [];
  // Métricas persistidas para os relatórios mensais do proprietário.
  public int ViewCount { get; init; }
  public int UniqueViewerCount { get; init; }

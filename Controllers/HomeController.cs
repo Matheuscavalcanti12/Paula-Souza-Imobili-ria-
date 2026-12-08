@@ -51,6 +51,8 @@ public class HomeController(IPropertyRepository repo, AppointmentStorage appoint
         var review = ownerRequests.GetAll().Where(x => x.OwnerEmail.Equals(User.Identity!.Name, StringComparison.OrdinalIgnoreCase) && x.ShowReviewNoteToOwner).OrderByDescending(x => x.ReviewedAt).FirstOrDefault();
         ViewBag.OwnerReviewStatus = review?.Status;
         ViewBag.OwnerReviewNote = review?.ReviewNote;
+        ViewBag.CondoOptions = repo.GetAll().Select(x => x.Condo).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+        ViewBag.OwnerOptions = repo.GetAll().Select(x => x.OwnerName).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
         return View("OwnerListing", new OwnerPropertyRequest());
     }
     [HttpPost("proprietario/formulario"), Authorize(Roles = "Owner"), ValidateAntiForgeryToken, EnableRateLimiting("public-form"), RequestSizeLimit(52_428_800)] public async Task<IActionResult> OwnerListing(OwnerPropertyRequest form, bool consent)
@@ -59,7 +61,7 @@ public class HomeController(IPropertyRepository repo, AppointmentStorage appoint
         if (form.Images.Count > 10 || form.Images.Any(f => f.Length > 5_242_880 || f.Length == 0)) ModelState.AddModelError("Images", "Envie até 10 imagens de até 5 MB cada.");
         var buffers = new List<(byte[] Data, string Ext)>();
         foreach (var file in form.Images.Take(10)) { using var ms = new MemoryStream(); await file.CopyToAsync(ms); var data = ms.ToArray(); var ext = ImageInspection.AllowedExtension(data); if (ext is null) ModelState.AddModelError("Images", "Use imagens JPEG ou PNG válidas."); else buffers.Add((data, ext)); }
-        if (!ModelState.IsValid) return View("OwnerListing", form);
+        if (!ModelState.IsValid) { ViewBag.CondoOptions = repo.GetAll().Select(x => x.Condo).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList(); ViewBag.OwnerOptions = repo.GetAll().Select(x => x.OwnerName).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList(); return View("OwnerListing", form); }
         var photos = new List<string>(); Directory.CreateDirectory(storage.UploadsPath);
         foreach (var (data, ext) in buffers) { var name = "owner-" + Guid.NewGuid().ToString("N") + ext; await System.IO.File.WriteAllBytesAsync(Path.Combine(storage.UploadsPath, name), data); photos.Add("/uploads/" + name); }
         form.OwnerName = form.OwnerName.Trim(); form.OwnerPhone = form.OwnerPhone.Trim(); form.OwnerEmail = form.OwnerEmail.Trim(); form.Title = form.Title.Trim(); form.Description = form.Description.Trim(); form.Photos = photos.ToArray(); form.Images = [];
