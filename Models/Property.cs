@@ -25,3 +25,4 @@ public record Property(string Code,string Title,string Purpose,string Type,strin
 }
 // Reúne os resultados e filtros necessários às páginas de busca e inicial.
 public record Catalog(IReadOnlyList<Property> Items,IReadOnlyList<Property> All,string Purpose="",string Type="",string Location="",string Code="",decimal? Min=null,decimal? Max=null,int? Bedrooms=null,string Sort="");
+public record CompareCatalog(IReadOnlyList<Property> Items, bool HasSelection);

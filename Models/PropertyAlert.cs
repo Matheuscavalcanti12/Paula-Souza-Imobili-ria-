@@ -1,0 +1,2 @@
+namespace PaulaSouza.Models;
+public sealed class PropertyAlert { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Email { get; set; } = ""; public string Purpose { get; set; } = ""; public string Type { get; set; } = ""; public string Location { get; set; } = ""; public decimal? MaxPrice { get; set; } public int? Bedrooms { get; set; } public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow; public bool Active { get; set; } = true; }

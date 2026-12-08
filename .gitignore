@@ -10,7 +10,13 @@ Data/properties.json
 Data/*.json
 Data/*.bak
 Data/*.ndjson
+Data/*
+!Data/ApiDtos.cs
 Data/keys/
 Data/kenlo-importacao/
 Data/kenlo-importacao-conferencia/
 wwwroot/uploads/
+
+# Dumps e cargas de banco com dados reais, hashes ou registros operacionais.
+Database/*_data.sql
+Database/PaulaSouza_PostgreSQL.sql

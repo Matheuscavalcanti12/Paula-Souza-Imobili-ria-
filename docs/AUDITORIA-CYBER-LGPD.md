@@ -23,7 +23,7 @@ Foi criado o smoke test `scripts/cyber-lgpd-smoke-test.cjs`. Ele verifica cabeç
 15. **Exclusão:** usuários autenticados possuem “Solicitar exclusão”; o pedido é armazenado para tratamento administrativo e a sessão é encerrada.
 16. **Rastreamento:** não há cookie de publicidade; visualização individual só é registrada após consentimento de medição.
 
-17. **Aceites de autenticação:** o servidor agora registra cada aceite válido dos Termos e da Política com usuário, perfil, versões e horário UTC em `consents.json`. Na migração MySQL, esse registro deve usar `user_consents`.
+17. **Aceites de autenticação:** o servidor registra cada aceite válido dos Termos e da Política com usuário, perfil, versões e horário UTC na tabela PostgreSQL `user_consents`.
 
 ### Observação de implantação
 
@@ -35,6 +35,6 @@ O rate limit implementado em `RequestRateLimitMiddleware` é seguro para uma ins
 - Definir origens CORS reais, sem curinga.
 - Configurar secret manager e remover credenciais locais do servidor.
 - Implementar banco MySQL e autorização por usuário durante a migração.
-- Substituir o `consents.json` por `user_consents` no MySQL antes de operar com múltiplas instâncias.
+- O aceite já está persistido em `user_consents` no PostgreSQL.
 - Configurar logs externos, alertas, backup criptografado e processo de atendimento LGPD.
 - Revisar o texto jurídico com o responsável legal/encarregado de dados antes da publicação.

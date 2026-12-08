@@ -33,7 +33,7 @@ O aplicativo ainda lê e grava JSON. O arquivo SQL é a base versionada para a m
 7. trocar o runtime para o banco;
 8. manter o JSON original como backup imutável até a validação final.
 
-O aceite de Termos/Política já é registrado no servidor em `consents.json` nesta etapa intermediária. Antes da hospedagem com múltiplas instâncias, migre esse registro para `user_consents` e todas as demais gravações operacionais para MySQL; arquivos JSON locais não fornecem concorrência distribuída nem alta disponibilidade.
+O aceite de Termos/Política é registrado no PostgreSQL em `user_consents`. As demais gravações operacionais que ainda usam arquivos locais devem ser migradas antes de executar múltiplas instâncias; arquivos JSON não fornecem concorrência distribuída nem alta disponibilidade.
 
 ## Autenticação planejada
 

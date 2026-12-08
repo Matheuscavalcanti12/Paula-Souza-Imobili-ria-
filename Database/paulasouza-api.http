@@ -1,0 +1,58 @@
+@baseUrl = http://localhost:5080
+
+### Verifica a conexão da API com o banco PaulaSouza
+GET {{baseUrl}}/api/database/health
+
+### Lista imóveis com filtros e paginação
+GET {{baseUrl}}/api/properties?city=Bauru&purpose=Venda&page=1&pageSize=20
+
+### Busca um imóvel pelo código
+GET {{baseUrl}}/api/properties/CA0390-PAWX
+
+### Código inexistente: esperado 404
+GET {{baseUrl}}/api/properties/NAO-EXISTE
+
+### Cria um imóvel de teste
+POST {{baseUrl}}/api/properties
+Content-Type: application/json
+
+{
+  "code": "API-TESTE-001",
+  "title": "Imóvel criado pela API",
+  "purpose": "Venda",
+  "type": "Casa",
+  "city": "Bauru",
+  "district": "Centro",
+  "description": "Registro de teste local.",
+  "price": 100000,
+  "area": 80,
+  "bedrooms": 2,
+  "suites": 1,
+  "bathrooms": 2,
+  "parking": 1,
+  "photos": [],
+  "amenities": []
+}
+
+### Atualiza o imóvel de teste
+PUT {{baseUrl}}/api/properties/API-TESTE-001
+Content-Type: application/json
+
+{
+  "code": "API-TESTE-001",
+  "title": "Imóvel atualizado pela API",
+  "purpose": "Venda",
+  "type": "Casa",
+  "city": "Bauru",
+  "district": "Centro",
+  "description": "Registro de teste local atualizado.",
+  "price": 110000,
+  "area": 80,
+  "bedrooms": 2,
+  "suites": 1,
+  "bathrooms": 2,
+  "parking": 1
+}
+
+### Remove o imóvel de teste
+DELETE {{baseUrl}}/api/properties/API-TESTE-001

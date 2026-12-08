@@ -1,0 +1,15 @@
+@{ ViewData["Title"] = "Simulação de financiamento"; }
+<section class="tools-page finance-page">
+    <span class="eyebrow">FINANCIAMENTO</span>
+    <div class="tools-intro"><h1>Simule seu financiamento</h1>
+    <p>Faça uma estimativa inicial das parcelas. O resultado é ilustrativo e depende da análise do banco, renda, prazo e condições vigentes.</p></div>
+    <form class="finance-form" id="finance-form">
+        <label>Valor do imóvel<input id="finance-property" type="number" min="0" step="1000" value="300000" required /></label>
+        <label>Entrada<input id="finance-down" type="number" min="0" step="1000" value="60000" required /></label>
+        <label>Prazo (anos)<input id="finance-years" type="number" min="1" max="35" value="30" required /></label>
+        <label>Taxa anual estimada (%)<input id="finance-rate" type="number" min="0" step="0.01" value="10.5" required /></label>
+        <button class="btn" type="submit">Calcular parcelas</button>
+    </form>
+    <div class="finance-result" id="finance-result" aria-live="polite">Preencha os dados para ver a estimativa.</div>
+    <p><a class="btn" href="https://wa.me/5514981673727?text=Olá!%20Gostaria%20de%20simular%20um%20financiamento." rel="noopener">Falar com a imobiliária</a></p>
+</section>
