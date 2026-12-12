@@ -8,6 +8,36 @@ public static class ImageInspection
     private const long MaxPixels = 24_000_000;
     private static bool DimensionsOk(uint width, uint height) => width > 0 && height > 0 && width <= 10000 && height <= 10000 && (long)width * height <= MaxPixels;
 
+    public static long PixelCount(byte[] bytes)
+    {
+        var b = bytes.AsSpan();
+        if (b.Length >= 24 && b[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) && b.Slice(12, 4).SequenceEqual("IHDR"u8))
+            return (long)BinaryPrimitives.ReadUInt32BigEndian(b.Slice(16, 4)) * BinaryPrimitives.ReadUInt32BigEndian(b.Slice(20, 4));
+
+        if (b.Length < 8 || b[0] != 0xff || b[1] != 0xd8) return 0;
+        var offset = 2;
+        while (offset < b.Length - 2)
+        {
+            if (b[offset++] != 0xff) return 0;
+            while (offset < b.Length && b[offset] == 0xff) offset++;
+            if (offset >= b.Length) return 0;
+            var marker = b[offset++];
+            if (marker == 0xda || marker == 0xd9) return 0;
+            if (marker == 0x01 || marker is >= 0xd0 and <= 0xd7) continue;
+            if (offset + 2 > b.Length) return 0;
+            var segmentLength = BinaryPrimitives.ReadUInt16BigEndian(b.Slice(offset, 2));
+            if (segmentLength < 2 || offset + segmentLength > b.Length) return 0;
+            if (marker is >= 0xc0 and <= 0xcf && marker is not (0xc4 or 0xc8 or 0xcc) && segmentLength >= 8)
+            {
+                var height = BinaryPrimitives.ReadUInt16BigEndian(b.Slice(offset + 3, 2));
+                var width = BinaryPrimitives.ReadUInt16BigEndian(b.Slice(offset + 5, 2));
+                return (long)width * height;
+            }
+            offset += segmentLength;
+        }
+        return 0;
+    }
+
     public static string? AllowedExtension(byte[] bytes)
     {
         var b = bytes.AsSpan();

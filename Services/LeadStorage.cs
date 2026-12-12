@@ -7,7 +7,7 @@ namespace PaulaSouza.Services;
 public sealed class LeadStorage(CatalogStorage storage)
 {
     private readonly object gate = new();
-    private readonly string path = Path.Combine(Path.GetDirectoryName(storage.CatalogPath)!, "leads.json");
+    private readonly string path = Path.Combine(storage.RuntimeDataPath, "leads.json");
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     public IReadOnlyList<Lead> GetAll() { lock (gate) return Read(); }
     public void Add(Lead lead) { lock (gate) { var all = Read(); all.Insert(0, lead); Write(all); } }

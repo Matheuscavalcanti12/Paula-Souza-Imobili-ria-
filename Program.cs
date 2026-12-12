@@ -116,12 +116,15 @@ app.Use(async (context, next) => {
  context.Response.Headers.XFrameOptions="DENY";
  context.Response.Headers["Referrer-Policy"]="strict-origin-when-cross-origin";
  if(!app.Environment.IsDevelopment() && context.Request.IsHttps) context.Response.Headers["Strict-Transport-Security"]="max-age=31536000";
- context.Response.Headers.ContentSecurityPolicy="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+ context.Response.Headers.ContentSecurityPolicy="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://viacep.com.br; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
  if(context.Request.Path.StartsWithSegments("/admin")) context.Response.Headers.CacheControl="no-store";
  await next();
 });
 // A pasta configurada é a única origem de /uploads; arquivos ausentes não voltam ao wwwroot.
-app.Map("/uploads", uploads => uploads.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(storage.UploadsPath) }));
+var uploadProviders = new List<IFileProvider> { new PhysicalFileProvider(storage.UploadsPath) };
+if (!string.IsNullOrWhiteSpace(storage.SecondaryUploadsPath) && Directory.Exists(storage.SecondaryUploadsPath)) uploadProviders.Add(new PhysicalFileProvider(storage.SecondaryUploadsPath));
+if (!string.IsNullOrWhiteSpace(storage.LegacyUploadsPath) && Directory.Exists(storage.LegacyUploadsPath)) uploadProviders.Add(new PhysicalFileProvider(storage.LegacyUploadsPath));
+app.Map("/uploads", uploads => uploads.UseStaticFiles(new StaticFileOptions { FileProvider = new CompositeFileProvider(uploadProviders) }));
 app.UseStaticFiles(); app.UseRouting(); app.UseCors("ConfiguredOrigins"); app.UseMiddleware<RequestRateLimitMiddleware>(); app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", utc = DateTime.UtcNow }));
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");

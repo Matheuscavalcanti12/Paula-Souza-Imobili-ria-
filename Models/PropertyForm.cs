@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 namespace PaulaSouza.Models;
 // Dados e regras de validação enviados pelo formulário administrativo.
 public class PropertyForm {
- [Required, StringLength(40), RegularExpression(@"^[A-Za-z0-9_-]+$", ErrorMessage="Use apenas letras, números, hífen e sublinhado.")] public string Code {get;set;}="";
+ [StringLength(40), RegularExpression(@"^[A-Za-z0-9_-]+$", ErrorMessage="Use apenas letras, números, hífen e sublinhado.")] public string Code {get;set;}="";
  [Required, StringLength(120)] public string Title {get;set;}="";
  [Required, RegularExpression("Venda|Locação|Venda e Locação")] public string Purpose {get;set;}="Venda";
  [Required, StringLength(60)] public string Type {get;set;}="Casa";
@@ -27,6 +27,7 @@ public class PropertyForm {
  [Range(0, 1000000000)] public decimal? RentPrice {get;set;}
  public List<IFormFile> Images {get;set;}=[];
  public string[] Photos {get;set;}=[];
+ public int CoverPhotoIndex {get;set;}
  [StringLength(120)] public string? OwnerName {get;set;}
  [Phone, StringLength(30)] public string? OwnerPhone {get;set;}
  [EmailAddress, StringLength(180)] public string? OwnerEmail {get;set;}

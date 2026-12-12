@@ -10,7 +10,21 @@ namespace PaulaSouza.Controllers;
 // Páginas públicas e captação de leads de visita/proprietário.
 public class HomeController(IPropertyRepository repo, AppointmentStorage appointments, OwnerPropertyRequestStorage ownerRequests, CatalogStorage storage, LeadStorage leads, AlertStorage alerts, IWebHostEnvironment environment) : Controller
 {
-    public IActionResult Index() { var all = repo.GetAll().Where(x => x.Status == "Publicado").ToList(); return View(new Catalog(all.Where(x => x.Featured).ToList(), all)); }
+    public IActionResult Index()
+    {
+        var all = repo.GetAll().Where(x => x.Status == "Publicado").ToList();
+        long PhotoQuality(Property property)
+        {
+            var photo = property.Photos.FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(photo)) return 0;
+            var relative = photo.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+            var path = Path.Combine(environment.WebRootPath, relative);
+            try { return System.IO.File.Exists(path) ? ImageInspection.PixelCount(System.IO.File.ReadAllBytes(path)) : 0; }
+            catch (IOException) { return 0; }
+        }
+        var catalog = all.OrderByDescending(PhotoQuality).ThenByDescending(x => x.Featured).ToList();
+        return View("IndexVisual", new Catalog(catalog.Where(x => x.Featured).ToList(), catalog));
+    }
     [Route("imoveis")]
     public IActionResult Search(string? purpose, string? type, string? location, string? city, string? code, decimal? min, decimal? max, int? bedrooms, string? sort)
     {
@@ -42,7 +56,8 @@ public class HomeController(IPropertyRepository repo, AppointmentStorage appoint
     {
         var p = repo.GetAll().FirstOrDefault(x => x.Status == "Publicado" && x.Code.Equals(id, StringComparison.OrdinalIgnoreCase)); if (p is null) return NotFound(); if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(phone) || name.Length > 120 || phone.Length > 30 || (email?.Length ?? 0) > 180 || (time?.Length ?? 0) > 20 || (!string.IsNullOrWhiteSpace(email) && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email)) || date.Date < DateTime.Today) return RedirectToAction(nameof(Detail), new { id });
         var a = new Appointment(p.Code, p.Title, name.Trim(), email?.Trim() ?? "", phone.Trim(), date.Date, time?.Trim() ?? "", DateTime.UtcNow); appointments.Add(a); leads.Add(new Lead { Name = a.Name, Email = a.Email, Phone = a.Phone, Source = "Agendamento de visita", PropertyCode = p.Code, PropertyTitle = p.Title, Message = $"Visita solicitada para {a.Date:dd/MM/yyyy} às {a.Time}." });
-        var message = $"Nova visita - {p.Code} - {p.Title}. Cliente: {a.Name}. Telefone: {a.Phone}. Email: {a.Email}. Data: {a.Date:dd/MM/yyyy} às {a.Time}."; return Redirect("https://wa.me/5514981673727?text=" + Uri.EscapeDataString(message));
+        TempData["ScheduleSuccess"] = $"Sua solicitação de visita para {p.Title} foi registrada com sucesso. A imobiliária analisará o pedido e entrará em contato para confirmar o atendimento.";
+        return RedirectToAction(nameof(Detail), new { id });
     }
     [HttpGet("anunciar-imovel"), AllowAnonymous] public IActionResult OwnerListing() => RedirectToAction("Login", "Owner");
     [HttpGet("proprietario/formulario"), Authorize(Roles = "Owner")]
@@ -51,8 +66,11 @@ public class HomeController(IPropertyRepository repo, AppointmentStorage appoint
         var review = ownerRequests.GetAll().Where(x => x.OwnerEmail.Equals(User.Identity!.Name, StringComparison.OrdinalIgnoreCase) && x.ShowReviewNoteToOwner).OrderByDescending(x => x.ReviewedAt).FirstOrDefault();
         ViewBag.OwnerReviewStatus = review?.Status;
         ViewBag.OwnerReviewNote = review?.ReviewNote;
-        ViewBag.CondoOptions = repo.GetAll().Select(x => x.Condo).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
-        ViewBag.OwnerOptions = repo.GetAll().Select(x => x.OwnerName).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+        var knownProperties = repo.GetAll().ToList();
+        ViewBag.CondoOptions = knownProperties.Select(x => x.Condo).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+        ViewBag.StreetOptions = knownProperties.Select(x => x.Extra.GetValueOrDefault("street")).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+        ViewBag.OwnerOptions = knownProperties.Select(x => x.OwnerName).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+        ViewBag.OwnerHistory = knownProperties.Where(x => !string.IsNullOrWhiteSpace(x.OwnerName)).GroupBy(x => x.OwnerName, StringComparer.OrdinalIgnoreCase).Select(x => x.OrderByDescending(p => p.SourceUpdatedAt).First()).ToList();
         return View("OwnerListing", new OwnerPropertyRequest());
     }
     [HttpPost("proprietario/formulario"), Authorize(Roles = "Owner"), ValidateAntiForgeryToken, EnableRateLimiting("public-form"), RequestSizeLimit(52_428_800)] public async Task<IActionResult> OwnerListing(OwnerPropertyRequest form, bool consent)

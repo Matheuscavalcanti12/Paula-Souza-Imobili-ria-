@@ -8,6 +8,26 @@
 .contact-consent{display:flex!important;flex-direction:row!important;align-items:flex-start;gap:8px;margin:0;color:#6e6e6e;font-size:12px;line-height:1.45;font-weight:400!important}
 .contact-consent input{appearance:none;width:18px!important;min-width:18px;height:18px!important;padding:0!important;margin:0;border:2px solid #777;border-radius:4px;background:#fff;accent-color:#b9a839;flex:0 0 18px}.contact-consent input:checked{background:#b9a839;border-color:#b9a839;box-shadow:inset 0 0 0 3px #fff}
 .phone-field input{padding-left:60px}.visit-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.visit-fields label{font-size:12px;color:#666}.visit-fields input{margin-top:6px}
-.agency-avatar{display:block;width:68px;height:68px;overflow:hidden;border-radius:50%;background:#eee;line-height:0}.agency-card .agency-avatar img{display:block;width:100%;height:100%;border-radius:0;object-fit:cover;object-position:50% 16%}
+.agency-avatar{display:block;width:64px;height:64px;overflow:hidden;border-radius:50%;background:#000;line-height:0}.agency-card .agency-avatar img{display:block;width:100%;height:100%;border-radius:0;object-fit:contain;object-position:center;background:#000;image-rendering:auto}
+.agency-card{grid-template-columns:76px 1fr}.agency-avatar{width:76px;height:76px}.agency-card .agency-avatar img{object-fit:cover;object-position:50% 28%;background:#000}
 .contact-consents{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}.contact-consents .contact-consent{width:max-content;max-width:100%;flex:0 0 auto;white-space:nowrap;font-size:11px}.contact-consents .contact-consent span{display:block;flex:none;width:auto;white-space:nowrap}.contact-consents .contact-consent a{display:inline!important;margin:0!important}.contact-submit{width:100%;min-height:62px;border-radius:16px;font-size:16px}.agency-phone{cursor:pointer}
 .detail-heading h1{font-size:clamp(32px,4vw,52px);line-height:1.12;letter-spacing:-.035em}@media(max-width:580px){.detail-heading h1{font-size:34px}}
+
+/* Indicadores e características no padrão visual da referência enviada. */
+.amenities{display:grid;grid-template-columns:repeat(3,minmax(150px,1fr));gap:28px 32px}
+.amenity{min-width:0}
+.land-icon{border:3px solid currentColor;border-radius:2px}
+.land-icon:after{content:"";position:absolute;left:-7px;top:4px;width:4px;height:17px;border-top:2px solid currentColor;border-bottom:2px solid currentColor}
+.suite-icon:before{content:"";position:absolute;left:2px;bottom:5px;width:26px;height:13px;border:3px solid currentColor;border-radius:4px 4px 2px 2px}
+.suite-icon:after{content:"";position:absolute;left:11px;bottom:11px;width:8px;height:5px;border:2px solid currentColor;border-radius:4px 4px 0 0}
+.features-section{padding:0 0 28px;border-bottom:1px solid #ececec}
+.features-section h2{margin:0 0 27px;color:#171717;font:600 25px/1.2 Arial,sans-serif}
+.features-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:48px;row-gap:12px}
+.feature-item{position:relative;padding-left:24px;color:#273746;font-size:16px;line-height:1.25}
+.feature-item:before{content:"✓";position:absolute;left:0;top:0;color:#26a985;font-size:15px;line-height:1.25;font-weight:400}
+@media(max-width:580px){.amenities{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 14px}.features-list{column-gap:20px}}
+
+/* Ícones dos indicadores reproduzidos no traço da referência visual. */
+.amenity-icon{width:32px;height:32px;color:#b5a02b}
+.amenity-icon:before,.amenity-icon:after{content:none!important}
+.amenity-icon svg{display:block;width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
