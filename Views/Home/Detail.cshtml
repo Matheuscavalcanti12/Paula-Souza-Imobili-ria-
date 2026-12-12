@@ -8,6 +8,7 @@
         <h1>@Model.Title</h1>
         <p class="detail-location">@Model.District · @Model.City</p>
     </div>
+    @if (TempData["ScheduleSuccess"] is string scheduleSuccess) { <div class="schedule-success" role="status" aria-live="polite"><strong>Visita solicitada</strong><span>@scheduleSuccess</span></div> }
     <div class="gallery">
         <img id="main-photo" src="@(Model.Photos.FirstOrDefault() ?? "/images/unavailable.svg")" alt="Fotografia do anúncio" />
         <div class="thumbs">@foreach (var photo in Model.Photos) { <button type="button" data-photo="@photo"><img src="@photo" alt="Ampliar fotografia" /></button> }</div>
@@ -15,12 +16,26 @@
     <div class="detail-grid reference-detail">
         <div class="detail-copy">
             <section class="price-summary" aria-label="Resumo de valores"><span class="property-purpose">@Model.Purpose</span><strong>@(Model.Price > 0 ? Model.Price.ToString("C0") : "Sob consulta")</strong>@if (pricePerMeter > 0) { <span class="price-per-meter">Valor do m² @pricePerMeter.ToString("C0")</span> }</section>
-            <div class="amenities" aria-label="Características do imóvel">
-                <div class="amenity"><span class="amenity-icon area-icon" aria-hidden="true"></span><span>Área do terreno<strong>@(Model.LandArea > 0 ? $"{Model.LandArea:0} m²" : Model.Area > 0 ? $"{Model.Area:0} m²" : "A consultar")</strong></span></div>
-                @if (Model.Bedrooms > 0) { <div class="amenity"><span class="amenity-icon bed-icon" aria-hidden="true"></span><span>Quartos<strong>@Model.Bedrooms</strong></span></div> }
-                @if (Model.Bathrooms > 0) { <div class="amenity"><span class="amenity-icon bath-icon" aria-hidden="true"></span><span>Banheiros<strong>@Model.Bathrooms</strong></span></div> }
-                @if (Model.Parking > 0) { <div class="amenity"><span class="amenity-icon car-icon" aria-hidden="true"></span><span>Vagas<strong>@Model.Parking</strong></span></div> }
+            <div class="amenities" aria-label="Dados do imóvel">
+                @if (Model.Area > 0) { <div class="amenity"><span class="amenity-icon area-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="7" y="3" width="18" height="26" rx="2"/><path d="M7 8h5M7 13h3M7 18h5M7 23h3M25 8h-3M25 13h-3M25 18h-3M25 23h-3"/></svg></span><span>Área construída<strong>@(Model.Area.ToString("0") + " m²")</strong></span></div> }
+                @if (Model.LandArea > 0) { <div class="amenity"><span class="amenity-icon land-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="9" y="5" width="19" height="22" rx="1"/><path d="M9 9H4M9 14H6M9 19H4M9 24H6"/></svg></span><span>Área do terreno<strong>@(Model.LandArea.Value.ToString("0") + " m²")</strong></span></div> }
+                @if (Model.Bedrooms > 0) { <div class="amenity"><span class="amenity-icon bed-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M4 25V13M4 20h24v5M8 20v-5h7a4 4 0 0 1 4 4v1M8 20v-5h6v5M28 25V13"/><path d="M4 25h24M7 27v-2M25 27v-2"/></svg></span><span>Quartos<strong>@Model.Bedrooms</strong></span></div> }
+                @if (Model.Suites > 0) { <div class="amenity"><span class="amenity-icon suite-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 20h21v4H5zM7 20v-7h4v7M7 13h4M26 20V9h2M28 9h-4M24 9v4M5 24v3M26 24v3"/></svg></span><span>Suítes<strong>@Model.Suites</strong></span></div> }
+                @if (Model.Bathrooms > 0) { <div class="amenity"><span class="amenity-icon bath-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 18h20v3a6 6 0 0 1-6 6H12a6 6 0 0 1-6-6zM8 18V9a3 3 0 0 1 6 0v2M14 11h5M22 11v7M20 11h4M10 27v2M22 27v2"/></svg></span><span>Banheiros<strong>@Model.Bathrooms</strong></span></div> }
+                @if (Model.Parking > 0) { <div class="amenity"><span class="amenity-icon car-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 14l2-6h12l2 6M6 14h20v10H6zM6 18h20M10 24v3M22 24v3M10 18h3M19 18h3"/></svg></span><span>Vagas<strong>@Model.Parking</strong></span></div> }
             </div>
+            @{ var publicAmenities = PropertyAmenityService.PublicNames(Model); }
+            @if (publicAmenities.Count > 0 || Model.Extra.GetValueOrDefault("acceptsFinancing") == "true" || Model.Extra.GetValueOrDefault("acceptsPet") == "true")
+            {
+                <section class="features-section" aria-labelledby="features-title">
+                    <h2 id="features-title">Características</h2>
+                    <div class="features-list">
+                        @if (Model.Extra.GetValueOrDefault("acceptsFinancing") == "true") { <span class="feature-item">Aceita financiamento</span> }
+                        @if (Model.Extra.GetValueOrDefault("acceptsPet") == "true") { <span class="feature-item">Aceita pet</span> }
+                        @foreach (var amenity in publicAmenities) { <span class="feature-item">@amenity</span> }
+                    </div>
+                </section>
+            }
             <section class="description-section"><h2>Descrição</h2><p class="property-description">@PropertyDescriptionService.Build(Model)</p></section>
         </div>
         <aside class="detail-sidebar">
@@ -53,7 +68,7 @@
                     </form>
                 </div>
             </section>
-            <section class="agency-card"><span class="agency-avatar"><img src="/images/paula-retrato.png" alt="Paula Souza" loading="lazy" decoding="async" /></span><div><strong>Paula Souza Imobiliária Bauru</strong><span>CRECI: 162699</span></div><a class="agency-phone" href="https://wa.me/5514981673727?text=Olá!%20Gostaria%20de%20falar%20sobre%20um%20imóvel." target="_blank" rel="noopener" aria-label="Falar com Paula Souza pelo WhatsApp">(14) 98167-3727</a></section>
+            <section class="agency-card"><span class="agency-avatar"><img src="/images/paula-contato.png" alt="Paula Souza" loading="lazy" decoding="async" /></span><div><strong>Paula Souza Imobiliária Bauru</strong><span>CRECI: 162699</span></div><a class="agency-phone" href="https://wa.me/5514981673727?text=Olá!%20Gostaria%20de%20falar%20sobre%20um%20imóvel." target="_blank" rel="noopener" aria-label="Falar com Paula Souza pelo WhatsApp">(14) 98167-3727</a></section>
         </aside>
     </div>
 </div>
