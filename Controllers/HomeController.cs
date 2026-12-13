@@ -63,14 +63,15 @@ public class HomeController(IPropertyRepository repo, AppointmentStorage appoint
     [HttpGet("proprietario/formulario"), Authorize(Roles = "Owner")]
     public IActionResult OwnerForm()
     {
-        var review = ownerRequests.GetAll().Where(x => x.OwnerEmail.Equals(User.Identity!.Name, StringComparison.OrdinalIgnoreCase) && x.ShowReviewNoteToOwner).OrderByDescending(x => x.ReviewedAt).FirstOrDefault();
+        var review = ownerRequests.GetAll().Where(x => string.Equals(x.OwnerEmail, User.Identity!.Name, StringComparison.OrdinalIgnoreCase) && x.ShowReviewNoteToOwner).OrderByDescending(x => x.ReviewedAt).FirstOrDefault();
         ViewBag.OwnerReviewStatus = review?.Status;
         ViewBag.OwnerReviewNote = review?.ReviewNote;
-        var knownProperties = repo.GetAll().ToList();
+        var knownProperties = repo.GetAll().Where(x => x.Status == "Publicado").ToList();
+        var ownerProperties = knownProperties.Where(x => string.Equals(x.OwnerEmail, User.Identity!.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         ViewBag.CondoOptions = knownProperties.Select(x => x.Condo).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
         ViewBag.StreetOptions = knownProperties.Select(x => x.Extra.GetValueOrDefault("street")).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
-        ViewBag.OwnerOptions = knownProperties.Select(x => x.OwnerName).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
-        ViewBag.OwnerHistory = knownProperties.Where(x => !string.IsNullOrWhiteSpace(x.OwnerName)).GroupBy(x => x.OwnerName, StringComparer.OrdinalIgnoreCase).Select(x => x.OrderByDescending(p => p.SourceUpdatedAt).First()).ToList();
+        ViewBag.OwnerOptions = ownerProperties.Select(x => x.OwnerName).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        ViewBag.OwnerHistory = ownerProperties.Where(x => !string.IsNullOrWhiteSpace(x.OwnerName)).GroupBy(x => x.OwnerName, StringComparer.OrdinalIgnoreCase).Select(x => x.OrderByDescending(p => p.SourceUpdatedAt).First()).ToList();
         return View("OwnerListing", new OwnerPropertyRequest());
     }
     [HttpPost("proprietario/formulario"), Authorize(Roles = "Owner"), ValidateAntiForgeryToken, EnableRateLimiting("public-form"), RequestSizeLimit(52_428_800)] public async Task<IActionResult> OwnerListing(OwnerPropertyRequest form, bool consent)

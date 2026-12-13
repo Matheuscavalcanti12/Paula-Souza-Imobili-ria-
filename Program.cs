@@ -9,6 +9,7 @@ using Microsoft.Extensions.FileProviders;
 using System.Net;
 using System.Threading.RateLimiting;
 using System.Text;
+using PaulaSouza.Middleware;
 // Comando auxiliar: gera o hash usado na configuração de uma conta administrativa.
 if (args.Contains("--gerar-hash")) {
  Console.Write("Digite uma senha forte: ");
@@ -33,6 +34,7 @@ if (!builder.Environment.IsDevelopment())
 }
 // Registra o MVC, o repositório de imóveis e a autenticação por cookie.
 builder.Services.AddControllersWithViews();
+builder.Services.AddProblemDetails();
 builder.Services.AddScoped<IPropertyDatabaseService, PropertyDatabaseService>();
 builder.Services.AddScoped<IDatabaseUserAccountService, DatabaseUserAccountService>();
 builder.Services.AddSingleton<RequestRateLimitService>();
@@ -111,6 +113,7 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
 CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
 if(trustedProxies.Length>0) app.UseForwardedHeaders();
 if(!app.Environment.IsDevelopment()) { app.UseExceptionHandler("/erro"); app.UseHsts(); app.UseHttpsRedirection(); }
+app.UseMiddleware<ApiExceptionMiddleware>();
 app.Use(async (context, next) => {
  context.Response.Headers.XContentTypeOptions="nosniff";
  context.Response.Headers.XFrameOptions="DENY";
