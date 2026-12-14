@@ -10,7 +10,7 @@ using System.Security.Claims;
 
 // Controla o acesso restrito, a listagem e o cadastro de imóveis.
 [Route("admin")]
-public class AdminController(IPropertyRepository repo, AppointmentStorage appointments, OwnerPropertyRequestStorage ownerRequests, LeadStorage leads, PropertyHistoryStorage history, IDatabaseUserAccountService accounts, CatalogStorage storage, ILogger<AdminController> logger, ConsentStorage consents) : Controller {
+public class AdminController(IPropertyRepository repo, AppointmentStorage appointments, OwnerPropertyRequestStorage ownerRequests, LeadStorage leads, PropertyHistoryStorage history, IDatabaseUserAccountService accounts, IObjectStorage objectStorage, ILogger<AdminController> logger, ConsentStorage consents) : Controller {
  private static readonly PasswordHasher<string> Hasher = new();
  private static readonly string DummyHash = Hasher.HashPassword("admin", Guid.NewGuid().ToString("N"));
  [HttpGet("login"), AllowAnonymous] public IActionResult Login()=>View();
@@ -79,11 +79,10 @@ public class AdminController(IPropertyRepository repo, AppointmentStorage appoin
   foreach(var file in form.Images.Take(10)) { if(file.Length>5_242_880 || file.Length==0) continue; using var ms=new MemoryStream(); await file.CopyToAsync(ms); var b=ms.ToArray(); var ext=ImageInspection.AllowedExtension(b); if(ext is null) ModelState.AddModelError("Images","Use imagens JPEG ou PNG válidas, com até 24 megapixels."); else buffers.Add((b,ext)); }
   if(!ModelState.IsValid) { ViewBag.OriginalCode=originalCode; ViewBag.Photos=previous?.Photos; PrepareForm(form); return View("Form",form); }
   var photos=previous?.Photos.ToList()??new List<string>();
-  var dir=storage.UploadsPath; Directory.CreateDirectory(dir);
-  var created=new List<string>();
+   var created=new List<string>();
   var savedSuccessfully=false;
   // Nomes aleatórios evitam colisões; as novas fotos são adicionadas às já existentes.
-  try { foreach(var (data,ext) in buffers) { var name=Guid.NewGuid().ToString("N")+ext; var path=Path.Combine(dir,name); await System.IO.File.WriteAllBytesAsync(path,data); created.Add(path); photos.Add("/uploads/"+name); }
+   try { foreach(var (data,ext) in buffers) { var name=Guid.NewGuid().ToString("N")+ext; await using var input=new MemoryStream(data, writable:false); var stored=await objectStorage.PutAsync(name,input,ext==".png"?"image/png":"image/jpeg",data.Length,HttpContext.RequestAborted); created.Add(stored.StorageKey); photos.Add(objectStorage.ResolveUrl(stored.StorageKey)); }
   if(photos.Count>0) { var coverIndex=Math.Clamp(form.CoverPhotoIndex,0,photos.Count-1); if(coverIndex>0) { var cover=photos[coverIndex]; photos.RemoveAt(coverIndex); photos.Insert(0,cover); } }
   var primaryPurpose=form.Purpose=="Venda e Locação"?"Venda":form.Purpose;
   var extra=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){{"postalCode",form.PostalCode??""},{"state",form.State??""},{"street",form.Street??""},{"number",form.Number??""},{"complement",form.Complement??""},{"mapUrl",form.MapUrl??""},{"floor",form.Floor?.ToString()??""},{"unitCount",form.UnitCount?.ToString()??""},{"acceptsFinancing",form.AcceptsFinancing.ToString().ToLowerInvariant()},{"acceptsPet",form.AcceptsPet.ToString().ToLowerInvariant()},{"exchange",form.Exchange.ToString().ToLowerInvariant()},{"publishToPortals",form.PublishToPortals.ToString().ToLowerInvariant()},{"onSiteSign",form.OnSiteSign.ToString().ToLowerInvariant()},{"broker",form.Broker??""},{"capturer",form.Capturer??""},{"keyLocation",form.KeyLocation??""}};
@@ -95,7 +94,7 @@ public class AdminController(IPropertyRepository repo, AppointmentStorage appoin
   } catch(InvalidOperationException ex) { ModelState.AddModelError("",ex.Message); ViewBag.OriginalCode=originalCode; ViewBag.Photos=previous?.Photos; PrepareForm(form); return View("Form",form); }
   catch(IOException) { ModelState.AddModelError("Images","Não foi possível gravar as imagens no armazenamento configurado. Verifique as permissões da pasta de dados."); ViewBag.OriginalCode=originalCode; ViewBag.Photos=previous?.Photos; PrepareForm(form); return View("Form",form); }
   catch(UnauthorizedAccessException) { ModelState.AddModelError("Images","O armazenamento de imagens não está acessível para gravação. Verifique as permissões da pasta de dados."); ViewBag.OriginalCode=originalCode; ViewBag.Photos=previous?.Photos; PrepareForm(form); return View("Form",form); }
-  finally { if(!savedSuccessfully) foreach(var path in created) { try { System.IO.File.Delete(path); } catch(IOException) { logger.LogError("Não foi possível remover uma foto temporária após falha no cadastro."); } catch(UnauthorizedAccessException) { logger.LogError("Não foi possível remover uma foto temporária após falha no cadastro."); } } }
+  finally { if(!savedSuccessfully) foreach(var path in created) { try { await objectStorage.DeleteAsync(path,HttpContext.RequestAborted); } catch(IOException) { logger.LogError("Não foi possível remover uma foto temporária após falha no cadastro."); } catch(UnauthorizedAccessException) { logger.LogError("Não foi possível remover uma foto temporária após falha no cadastro."); } } }
   logger.LogInformation("Imóvel {PropertyCode} salvo pelo administrador {Administrator}.",form.Code,User.Identity?.Name);
   TempData["Success"]=form.Status=="Publicado"?"Imóvel salvo e disponível no site.":"Rascunho salvo."; return RedirectToAction(nameof(Index));
  }

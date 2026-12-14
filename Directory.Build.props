@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Mantém artefatos locais e artefatos redirecionados fora da compilação por glob. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

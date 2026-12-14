@@ -65,3 +65,9 @@ Para requisitos e testes de hospedagem, consulte docs/SEGURANCA-E-HOSPEDAGEM.md.
 Para a estratégia de produção com MySQL, o esquema versionado, backup e etapas de migração, consulte docs/PRODUCAO-MYSQL.md e a pasta Database.
 
 O SDK .NET 10 usado na verificação também está instalado localmente em `.tools/dotnet10` (aproximadamente 775 MiB). Para compilar o projeto principal neste computador sem alterar o PATH, execute `& '.\.tools\dotnet10\dotnet.exe' build PaulaSouza.csproj`. A pasta `.tools` é ignorada pelo repositório e excluída dos itens do projeto.
+
+## Estado arquitetural atual
+
+As referencias historicas a JSON local, MySQL e .NET 8 nao definem o runtime
+atual. O projeto principal e o projeto preview usam net10.0; o runtime
+operacional usa PostgreSQL/Npgsql. Consulte docs/database.md e Database/Migrations.

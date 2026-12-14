@@ -42,3 +42,9 @@ O código atual ainda usa os repositórios JSON para o catálogo e operações. 
 - [MySQL 8.4 LTS](https://dev.mysql.com/doc/refman/8.4/en/mysql-releases.html)
 - [MySQL Connector/NET e EF Core](https://dev.mysql.com/doc/connector-net/en/connector-net-entity-framework.html)
 - [Pacote MySql.EntityFrameworkCore](https://www.nuget.org/packages/MySql.EntityFrameworkCore)
+
+## Nota de arquitetura atual
+
+Este README substitui as instrucoes historicas de MySQL. O runtime atual usa
+PostgreSQL com Npgsql 8.0.6 em .NET 10. As migrations oficiais estao em
+Database/Migrations e nao sao executadas automaticamente.

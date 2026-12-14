@@ -10,6 +10,10 @@ using System.Net;
 using System.Threading.RateLimiting;
 using System.Text;
 using PaulaSouza.Middleware;
+using Npgsql;
+using Amazon;
+using Amazon.Runtime;
+using Amazon.S3;
 // Comando auxiliar: gera o hash usado na configuração de uma conta administrativa.
 if (args.Contains("--gerar-hash")) {
  Console.Write("Digite uma senha forte: ");
@@ -35,6 +39,8 @@ if (!builder.Environment.IsDevelopment())
 // Registra o MVC, o repositório de imóveis e a autenticação por cookie.
 builder.Services.AddControllersWithViews();
 builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks().AddCheck<PostgresHealthCheck>("postgres", tags: ["readiness"]);
+builder.Services.AddSingleton<NpgsqlDataSource>(_ => DynamicPostgresDataSourceFactory.Create(builder.Configuration));
 builder.Services.AddScoped<IPropertyDatabaseService, PropertyDatabaseService>();
 builder.Services.AddScoped<IDatabaseUserAccountService, DatabaseUserAccountService>();
 builder.Services.AddSingleton<RequestRateLimitService>();
@@ -53,14 +59,38 @@ builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(optio
  options.MultipartHeadersLengthLimit = 16_384;
 });
 builder.Services.AddSingleton(storage);
+var objectStorageOptions = builder.Configuration.GetSection(ObjectStorageOptions.SectionName).Get<ObjectStorageOptions>() ?? new ObjectStorageOptions();
+builder.Services.AddSingleton(objectStorageOptions);
+if (objectStorageOptions.Provider.Equals("S3", StringComparison.OrdinalIgnoreCase))
+{
+    if (string.IsNullOrWhiteSpace(objectStorageOptions.Endpoint) || string.IsNullOrWhiteSpace(objectStorageOptions.Bucket) || string.IsNullOrWhiteSpace(objectStorageOptions.AccessKey) || string.IsNullOrWhiteSpace(objectStorageOptions.SecretKey))
+        throw new InvalidOperationException("ObjectStorage S3 exige Endpoint, Bucket e credenciais fornecidas por configuração segura.");
+    builder.Services.AddSingleton<IAmazonS3>(_ =>
+    {
+        var s3Config = new AmazonS3Config
+        {
+            ServiceURL = objectStorageOptions.Endpoint,
+            ForcePathStyle = objectStorageOptions.ForcePathStyle,
+            Timeout = TimeSpan.FromSeconds(Math.Clamp(objectStorageOptions.TimeoutSeconds, 1, 300))
+        };
+        if (!string.IsNullOrWhiteSpace(objectStorageOptions.Region)) s3Config.RegionEndpoint = RegionEndpoint.GetBySystemName(objectStorageOptions.Region);
+        return new AmazonS3Client(new BasicAWSCredentials(objectStorageOptions.AccessKey, objectStorageOptions.SecretKey), s3Config);
+    });
+    builder.Services.AddSingleton<IObjectStorage, S3CompatibleObjectStorage>();
+}
+else
+{
+    builder.Services.AddSingleton<IObjectStorage>(_ => new LocalObjectStorage(objectStorageOptions.Root ?? storage.UploadsPath, objectStorageOptions));
+}
 // O catálogo é exclusivamente PostgreSQL; não existe fallback para properties.json.
 builder.Services.AddSingleton<IPropertyRepository, DatabasePropertyRepository>();
 builder.Services.AddSingleton<AppointmentStorage>();
+builder.Services.AddSingleton<VisitCaptureStorage>();
 builder.Services.AddSingleton<OwnerPropertyRequestStorage>();
 builder.Services.AddSingleton<LeadStorage>();
 builder.Services.AddSingleton<AlertStorage>();
 builder.Services.AddSingleton<PropertyHistoryStorage>();
-builder.Services.AddHostedService<MonthlyOwnerReportService>();
+builder.Services.AddHostedService<MonthlyOwnerReportWorker>();
 builder.Services.AddHostedService<DatabaseBackupService>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o=> { o.LoginPath="/admin/login"; o.Cookie.HttpOnly=true; o.Cookie.SameSite=SameSiteMode.Strict; o.Cookie.SecurePolicy=builder.Environment.IsDevelopment()?CookieSecurePolicy.SameAsRequest:CookieSecurePolicy.Always; o.ExpireTimeSpan=TimeSpan.FromHours(8); o.SlidingExpiration=false; o.Events.OnRedirectToLogin=ctx=>{if(ctx.Request.Path.StartsWithSegments("/api")){ctx.Response.StatusCode=StatusCodes.Status401Unauthorized;return Task.CompletedTask;}ctx.Response.Redirect(ctx.Request.Path.StartsWithSegments("/proprietario")||ctx.Request.Path.StartsWithSegments("/anunciar-imovel")?"/proprietario/login":ctx.Request.Path.StartsWithSegments("/conta")?"/conta/login":"/admin/login");return Task.CompletedTask;}; o.Events.OnRedirectToAccessDenied=ctx=>{if(ctx.Request.Path.StartsWithSegments("/api")){ctx.Response.StatusCode=StatusCodes.Status403Forbidden;return Task.CompletedTask;}ctx.Response.Redirect("/admin/login");return Task.CompletedTask;}; });
 builder.Services.AddAuthorization();
@@ -129,6 +159,13 @@ if (!string.IsNullOrWhiteSpace(storage.SecondaryUploadsPath) && Directory.Exists
 if (!string.IsNullOrWhiteSpace(storage.LegacyUploadsPath) && Directory.Exists(storage.LegacyUploadsPath)) uploadProviders.Add(new PhysicalFileProvider(storage.LegacyUploadsPath));
 app.Map("/uploads", uploads => uploads.UseStaticFiles(new StaticFileOptions { FileProvider = new CompositeFileProvider(uploadProviders) }));
 app.UseStaticFiles(); app.UseRouting(); app.UseCors("ConfiguredOrigins"); app.UseMiddleware<RequestRateLimitMiddleware>(); app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
-app.MapGet("/health", () => Results.Ok(new { status = "ok", utc = DateTime.UtcNow }));
+app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = _ => false
+});
+app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("readiness")
+});
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
 app.Run();

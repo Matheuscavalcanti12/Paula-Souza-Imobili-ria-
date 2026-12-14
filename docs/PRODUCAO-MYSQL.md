@@ -59,3 +59,8 @@ A implementação atual ainda usa configuração e JSON para autenticar. Portant
 - Logs e alertas recebidos fora do servidor web.
 - Endpoint `/health` monitorado, sem expor segredos.
 - Política de privacidade, retenção, exclusão/correção e consentimento revisados.
+
+## Aviso de documento legado
+
+Este documento nao define a arquitetura atual. O runtime atual usa PostgreSQL,
+Npgsql 8.0.6 e .NET 10. Consulte docs/database.md e Database/Migrations.
