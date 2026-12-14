@@ -4,7 +4,7 @@ using PaulaSouza.Models;
 namespace PaulaSouza.Services;
 
 // Persistência do funil comercial do CRM administrativo.
-public sealed class LeadStorage(CatalogStorage storage)
+public sealed class JsonLeadStorage(CatalogStorage storage)
 {
     private readonly object gate = new();
     private readonly string path = Path.Combine(storage.RuntimeDataPath, "leads.json");

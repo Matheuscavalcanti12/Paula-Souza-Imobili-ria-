@@ -3,7 +3,7 @@ using PaulaSouza.Models;
 
 namespace PaulaSouza.Services;
 
-public sealed class DataDeletionRequestStorage(CatalogStorage storage)
+public sealed class JsonDataDeletionRequestStorage(CatalogStorage storage)
 {
     private readonly object gate = new();
     private readonly string path = Path.Combine(Path.GetDirectoryName(storage.CatalogPath)!, "data-deletion-requests.json");

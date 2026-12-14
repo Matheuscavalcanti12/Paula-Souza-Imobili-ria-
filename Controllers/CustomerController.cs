@@ -48,7 +48,7 @@ public class CustomerController(IDatabaseUserAccountService accounts, IPropertyR
         return View("Favorites", items);
     }
     [HttpGet("favoritos.json"), Authorize(Roles = "Customer,Owner")] public async Task<IActionResult> Favorites() => Json(await accounts.GetFavoritesAsync(User.Identity!.Name!, HttpContext.RequestAborted));
-    [HttpPost("favoritos/{code}"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken] public async Task<IActionResult> AddFavorite(string code) { if (!properties.GetAll().Any(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase))) return NotFound(); await accounts.SetFavoriteAsync(User.Identity!.Name!, code, true, HttpContext.RequestAborted); return Ok(); }
+    [HttpPost("favoritos/{code}"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken] public async Task<IActionResult> AddFavorite(string code) { if (!properties.GetAll().Any(x => x.Status == "Publicado" && x.Code.Equals(code, StringComparison.OrdinalIgnoreCase))) return NotFound(); await accounts.SetFavoriteAsync(User.Identity!.Name!, code, true, HttpContext.RequestAborted); return Ok(); }
     [HttpDelete("favoritos/{code}"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken] public async Task<IActionResult> RemoveFavorite(string code) { await accounts.SetFavoriteAsync(User.Identity!.Name!, code, false, HttpContext.RequestAborted); return Ok(); }
     [HttpPost("exclusao"), Authorize(Roles = "Customer,Owner"), ValidateAntiForgeryToken]
     public async Task<IActionResult> RequestDeletion()

@@ -2,7 +2,25 @@ using System.Text.Json;
 using PaulaSouza.Models;
 namespace PaulaSouza.Services;
 // A interface separa as páginas da forma como o catálogo é armazenado.
-public interface IPropertyRepository { IReadOnlyList<Property> GetAll(); void Save(Property property, string? originalCode); void RegisterView(string code, bool unique); }
+public sealed record PropertyCatalogQuery(
+ string? Purpose = null,
+ string? Type = null,
+ string? Location = null,
+ string? City = null,
+ string? Code = null,
+ decimal? MinPrice = null,
+ decimal? MaxPrice = null,
+ int? Bedrooms = null,
+ string? Sort = null,
+ IReadOnlyList<string>? Codes = null);
+
+public interface IPropertyRepository {
+ IReadOnlyList<Property> GetAll();
+ Task<IReadOnlyList<Property>> SearchPublishedAsync(PropertyCatalogQuery query, CancellationToken ct = default);
+ Task<Property?> GetPublishedAsync(string code, CancellationToken ct = default);
+ void Save(Property property, string? originalCode);
+ void RegisterView(string code, bool unique);
+}
 public sealed class JsonPropertyRepository(CatalogStorage storage) : IPropertyRepository {
  // O bloqueio protege leituras e gravações concorrentes dentro deste processo.
  private static readonly object Gate = new();
@@ -19,6 +37,23 @@ public sealed class JsonPropertyRepository(CatalogStorage storage) : IPropertyRe
   }
   return cached;
  } }
+ public Task<IReadOnlyList<Property>> SearchPublishedAsync(PropertyCatalogQuery query, CancellationToken ct = default)
+ {
+  ct.ThrowIfCancellationRequested();
+  IEnumerable<Property> result = GetAll().Where(p => p.Status == "Publicado");
+  if (!string.IsNullOrWhiteSpace(query.Purpose)) result = result.Where(p => p.Purpose.Equals(query.Purpose, StringComparison.OrdinalIgnoreCase) || p.AdditionalPurpose.Equals(query.Purpose, StringComparison.OrdinalIgnoreCase));
+  if (!string.IsNullOrWhiteSpace(query.Type)) result = result.Where(p => p.Type.Equals(query.Type, StringComparison.OrdinalIgnoreCase));
+  if (!string.IsNullOrWhiteSpace(query.City)) result = result.Where(p => p.City.Equals(query.City, StringComparison.OrdinalIgnoreCase));
+  if (!string.IsNullOrWhiteSpace(query.Code)) result = result.Where(p => p.Code.Contains(query.Code, StringComparison.OrdinalIgnoreCase));
+  if (query.Bedrooms is not null) result = result.Where(p => p.Bedrooms >= query.Bedrooms.Value);
+  if (query.MinPrice is not null) result = result.Where(p => p.Price >= query.MinPrice.Value);
+  if (query.MaxPrice is not null) result = result.Where(p => p.Price <= query.MaxPrice.Value);
+  if (query.Codes is { Count: > 0 }) result = result.Where(p => query.Codes.Contains(p.Code, StringComparer.OrdinalIgnoreCase));
+  result = query.Sort switch { "price" => result.OrderBy(p => p.Price == 0).ThenBy(p => p.Price), "price-desc" => result.OrderByDescending(p => p.Price), _ => result.OrderByDescending(p => p.Featured).ThenBy(p => p.Code) };
+  return Task.FromResult<IReadOnlyList<Property>>(result.ToList());
+ }
+ public async Task<Property?> GetPublishedAsync(string code, CancellationToken ct = default)
+  => (await SearchPublishedAsync(new PropertyCatalogQuery(Code: code), ct)).FirstOrDefault(p => p.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
  private List<Property> Read() => JsonSerializer.Deserialize<List<Property>>(File.ReadAllText(Pathname),Options) ?? [];
  public void Save(Property property, string? originalCode) { lock(Gate) {
   var all=Read();

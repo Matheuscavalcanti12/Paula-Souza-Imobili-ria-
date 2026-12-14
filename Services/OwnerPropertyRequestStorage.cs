@@ -4,7 +4,7 @@ using PaulaSouza.Models;
 namespace PaulaSouza.Services;
 
 // Persiste solicitações de proprietários separadas do catálogo publicado.
-public sealed class OwnerPropertyRequestStorage(CatalogStorage storage)
+public sealed class JsonOwnerPropertyRequestStorage(CatalogStorage storage)
 {
     private static readonly object Gate = new();
     private readonly string path = Path.Combine(Path.GetDirectoryName(storage.CatalogPath)!, "owner-property-requests.json");

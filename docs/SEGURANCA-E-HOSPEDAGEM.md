@@ -43,3 +43,9 @@ Em produção, a aplicação não inicia se o domínio, a conta ou o armazenamen
 ## Testes locais
 
 Após compilar a prévia, `node scripts/security-smoke-test.cjs` testa proteção antifalsificação, autenticação, cabeçalhos, limites de login, codificação de texto e rejeição de imagem inválida em dados isolados. `node scripts/production-smoke-test.cjs` simula um proxy confiável e verifica exigência do armazenamento, cookies seguros, HTTPS, filtragem de host, persistência de sessão e bloqueio de uma segunda instância. `node scripts/verificar-catalogo-local.cjs` confere as fotos do catálogo local. Esses testes são verificações automatizadas limitadas; não substituem revisão independente nem testes com o domínio e a infraestrutura reais.
+
+## Atualizacao de arquitetura
+
+As referencias historicas a MySQL, JSON como fonte oficial e .NET 8 devem ser
+interpretadas apenas como contexto legado. A configuracao atual usa PostgreSQL,
+Npgsql e .NET 10. O backup local continua habilitado durante a transicao.

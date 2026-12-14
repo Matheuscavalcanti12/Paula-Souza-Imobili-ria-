@@ -21,7 +21,7 @@ public class PropertyForm {
  [Range(0, 100000000)] public decimal? CondoFee {get;set;}
  [Range(0, 100000000)] public decimal? PropertyTax {get;set;}
  [Required, StringLength(5000)] public string Description {get;set;}="";
- [Required, RegularExpression("Publicado|Rascunho")] public string Status {get;set;}="Rascunho";
+ [Required, RegularExpression("Provisório|Rascunho|Publicado|Disponível|Vendido|Alugado|Reservado|Inativo")] public string Status {get;set;}="Rascunho";
  public bool Featured {get;set;}
  public bool AlsoForRent {get;set;}
  [Range(0, 1000000000)] public decimal? RentPrice {get;set;}

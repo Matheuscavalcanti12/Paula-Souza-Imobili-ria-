@@ -50,3 +50,10 @@ As pastas `bin` e `obj` são geradas pela compilação, e as páginas histórica
 Com o SDK apropriado, execute `dotnet build PaulaSouza.preview.csproj` para a prévia .NET 8 ou `dotnet build PaulaSouza.csproj` com o SDK .NET 10. `node scripts/verificar-catalogo-local.cjs` verifica os caminhos de fotos e códigos. O teste isolado de login e cadastro pode ser executado a partir da raiz com `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/admin-smoke-test.ps1`; ele cria uma cópia temporária do catálogo para o teste.
 
 O uso de JSON permite rodar o protótipo sem banco de dados, mas o bloqueio atual protege apenas um processo. Para vários administradores em produção, banco de dados, armazenamento persistente de fotos, controle de acesso e backups são mais seguros para evitar conflitos e perda de dados.
+
+## Atualizacao de arquitetura
+
+As referencias historicas a properties.json, repositarios JSON e .NET 8 neste
+guia nao descrevem o runtime atual. O catalogo operacional usa PostgreSQL,
+NpgsqlDataSource e .NET 10; migrations e validacoes estao documentadas em
+docs/database.md e Database/Migrations.
