@@ -41,7 +41,10 @@ public sealed class S3CompatibleObjectStorage : IObjectStorage
             }
             var digest = hash.GetHashAndReset();
             await using var upload = new FileStream(temporaryPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            await client.PutObjectAsync(new PutObjectRequest { BucketName = options.Bucket, Key = key, InputStream = upload, ContentType = contentType, AutoCloseStream = false }, cancellationToken);
+            if (contentLength.HasValue && contentLength != upload.Length) throw new InvalidDataException("Tamanho declarado incorreto.");
+            var request = new PutObjectRequest { BucketName = options.Bucket, Key = key, InputStream = upload, ContentType = contentType, AutoCloseStream = false };
+            request.Headers["If-None-Match"] = "*";
+            await client.PutObjectAsync(request, cancellationToken);
             return new ObjectStoragePutResult(key, upload.Length, Convert.ToHexString(digest).ToLowerInvariant(), contentType);
         }
         finally { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); }
@@ -49,8 +52,12 @@ public sealed class S3CompatibleObjectStorage : IObjectStorage
 
     public async Task<Stream?> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default)
     {
-        var response = await client.GetObjectAsync(new GetObjectRequest { BucketName = options.Bucket, Key = StorageKeyValidator.Normalize(storageKey) }, cancellationToken);
-        return response.ResponseStream;
+        try
+        {
+            var response = await client.GetObjectAsync(new GetObjectRequest { BucketName = options.Bucket, Key = StorageKeyValidator.Normalize(storageKey) }, cancellationToken);
+            return response.ResponseStream;
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { return null; }
     }
 
     public async Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken = default)

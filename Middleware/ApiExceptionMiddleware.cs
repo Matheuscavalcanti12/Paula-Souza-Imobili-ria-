@@ -16,6 +16,13 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
         {
             logger.LogDebug("Requisição da API cancelada pelo cliente em {Path}.", context.Request.Path);
         }
+        catch (Exception ex) when (!context.Response.HasStarted &&
+            (ex is NpgsqlException { IsTransient: true } or Amazon.S3.AmazonS3Exception or HttpRequestException
+                or StackExchange.Redis.RedisException or TimeoutException or TaskCanceledException))
+        {
+            logger.LogWarning("Dependência indisponível {Type}, trace {Trace}", ex.GetType().Name, context.TraceIdentifier);
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        }
         catch (Exception exception) when (context.Request.Path.StartsWithSegments("/api") && !context.Response.HasStarted)
         {
             var status = exception is PostgresException { SqlState: "23505" }

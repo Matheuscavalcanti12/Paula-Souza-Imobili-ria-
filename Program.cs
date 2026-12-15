@@ -11,7 +11,8 @@ using System.Threading.RateLimiting;
 using System.Text;
 using PaulaSouza.Middleware;
 using Npgsql;
-using Amazon;
+using StackExchange.Redis;
+using Yarp.ReverseProxy.Forwarder;
 using Amazon.Runtime;
 using Amazon.S3;
 // Comando auxiliar: gera o hash usado na configuração de uma conta administrativa.
@@ -27,6 +28,40 @@ var builder = WebApplication.CreateBuilder(args);
 // O console pode ser coletado pelo serviço de hospedagem sem depender do Event Log do Windows.
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
+var role = builder.Configuration["ProcessRole"] ?? "Combined";
+if (role == "Proxy")
+{
+    builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetRequiredSection("ReverseProxy"))
+        .ConfigureHttpClient((_, client) => client.ConnectTimeout = TimeSpan.FromSeconds(3));
+    var proxy = builder.Build();
+    proxy.MapReverseProxy(pipeline =>
+    {
+        pipeline.Use(async (ctx, next) =>
+        {
+            var feature = ctx.GetReverseProxyFeature();
+            var candidates = feature.AvailableDestinations;
+            await next();
+            // A réplica pode cair entre duas sondagens. Nunca repetir um envio de formulário.
+            if (ctx.Request.Method is not ("GET" or "HEAD") || ctx.Response.HasStarted ||
+                ctx.RequestAborted.IsCancellationRequested || candidates.Count < 2 ||
+                ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false ||
+                ctx.GetForwarderErrorFeature()?.Error != ForwarderError.Request ||
+                feature.ProxiedDestination is not { } failed) return;
+            feature.AvailableDestinations = candidates.Where(d => d != failed).ToArray();
+            ctx.Features.Set<IForwarderErrorFeature>(null);
+            ctx.Response.Clear();
+            ctx.Response.Headers["X-Proxy-Retry"] = "1";
+            await next();
+        });
+        pipeline.UseLoadBalancing();
+        pipeline.UsePassiveHealthChecks();
+    });
+    proxy.Run();
+    return;
+}
+if (role is not ("Web" or "Worker" or "Combined")) throw new InvalidOperationException("ProcessRole inválido.");
+if (builder.Configuration.GetValue<bool>("Storage:Shared") && role == "Combined")
+    throw new InvalidOperationException("Escolha Web ou Worker para armazenamento compartilhado.");
 var storage = new CatalogStorage(builder.Environment, builder.Configuration);
 var connectionString = builder.Configuration.GetConnectionString("Default");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -38,12 +73,20 @@ if (!builder.Environment.IsDevelopment())
 }
 // Registra o MVC, o repositório de imóveis e a autenticação por cookie.
 builder.Services.AddControllersWithViews();
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks().AddCheck<PostgresHealthCheck>("postgres", tags: ["readiness"]);
 builder.Services.AddSingleton<NpgsqlDataSource>(_ => DynamicPostgresDataSourceFactory.Create(builder.Configuration));
 builder.Services.AddScoped<IPropertyDatabaseService, PropertyDatabaseService>();
 builder.Services.AddScoped<IDatabaseUserAccountService, DatabaseUserAccountService>();
+if (builder.Configuration.GetConnectionString("Redis") is { Length: > 0 } redisConnection)
+    builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisConnection));
 builder.Services.AddSingleton<RequestRateLimitService>();
+if (builder.Configuration.GetValue<bool>("Storage:Shared") && role == "Web")
+{
+    builder.Services.AddHealthChecks().AddCheck<SharedStorageHealthCheck>("shared", tags: ["readiness"], timeout: TimeSpan.FromSeconds(2));
+}
 builder.Services.AddSingleton<DataDeletionRequestStorage>();
 builder.Services.AddSingleton<ConsentStorage>();
 builder.Services.AddCors(options => options.AddPolicy("ConfiguredOrigins", policy =>
@@ -71,9 +114,10 @@ if (objectStorageOptions.Provider.Equals("S3", StringComparison.OrdinalIgnoreCas
         {
             ServiceURL = objectStorageOptions.Endpoint,
             ForcePathStyle = objectStorageOptions.ForcePathStyle,
+            MaxErrorRetry = 1,
             Timeout = TimeSpan.FromSeconds(Math.Clamp(objectStorageOptions.TimeoutSeconds, 1, 300))
         };
-        if (!string.IsNullOrWhiteSpace(objectStorageOptions.Region)) s3Config.RegionEndpoint = RegionEndpoint.GetBySystemName(objectStorageOptions.Region);
+        s3Config.AuthenticationRegion = objectStorageOptions.Region ?? "us-east-1";
         return new AmazonS3Client(new BasicAWSCredentials(objectStorageOptions.AccessKey, objectStorageOptions.SecretKey), s3Config);
     });
     builder.Services.AddSingleton<IObjectStorage, S3CompatibleObjectStorage>();
@@ -90,13 +134,33 @@ builder.Services.AddSingleton<OwnerPropertyRequestStorage>();
 builder.Services.AddSingleton<LeadStorage>();
 builder.Services.AddSingleton<AlertStorage>();
 builder.Services.AddSingleton<PropertyHistoryStorage>();
-builder.Services.AddHostedService<MonthlyOwnerReportWorker>();
-builder.Services.AddHostedService<DatabaseBackupService>();
+if (role != "Web")
+{
+    builder.Services.AddHostedService<MonthlyOwnerReportWorker>();
+    builder.Services.AddHostedService<DatabaseBackupService>();
+}
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o=> { o.LoginPath="/admin/login"; o.Cookie.HttpOnly=true; o.Cookie.SameSite=SameSiteMode.Strict; o.Cookie.SecurePolicy=builder.Environment.IsDevelopment()?CookieSecurePolicy.SameAsRequest:CookieSecurePolicy.Always; o.ExpireTimeSpan=TimeSpan.FromHours(8); o.SlidingExpiration=false; o.Events.OnRedirectToLogin=ctx=>{if(ctx.Request.Path.StartsWithSegments("/api")){ctx.Response.StatusCode=StatusCodes.Status401Unauthorized;return Task.CompletedTask;}ctx.Response.Redirect(ctx.Request.Path.StartsWithSegments("/proprietario")||ctx.Request.Path.StartsWithSegments("/anunciar-imovel")?"/proprietario/login":ctx.Request.Path.StartsWithSegments("/conta")?"/conta/login":"/admin/login");return Task.CompletedTask;}; o.Events.OnRedirectToAccessDenied=ctx=>{if(ctx.Request.Path.StartsWithSegments("/api")){ctx.Response.StatusCode=StatusCodes.Status403Forbidden;return Task.CompletedTask;}ctx.Response.Redirect("/admin/login");return Task.CompletedTask;}; });
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    if (builder.Configuration.GetValue<int>("Concurrency:PermitLimit") is > 0 and var limit)
+    {
+        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+            ctx.Request.Path.StartsWithSegments("/health")
+                ? RateLimitPartition.GetNoLimiter("health")
+                : RateLimitPartition.GetConcurrencyLimiter("web", _ => new ConcurrencyLimiterOptions
+                {
+                    PermitLimit = limit,
+                    QueueLimit = builder.Configuration.GetValue<int>("Concurrency:QueueLimit"),
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+                }));
+        options.OnRejected = (rejection, _) =>
+        {
+            rejection.HttpContext.Response.Headers.RetryAfter = "1";
+            return ValueTask.CompletedTask;
+        };
+    }
     options.AddFixedWindowLimiter("login", limiter =>
     {
         limiter.PermitLimit = 10;
@@ -122,9 +186,9 @@ builder.Services.PostConfigure<CookieAuthenticationOptions>(CookieAuthentication
   return Task.CompletedTask;
  };
 });
-// Limita tentativas de login neste processo; uma publicação exige proteção adicional.
 // Mantém as chaves estáveis entre reinícios do processo para não invalidar o login do usuário.
-builder.Services.AddDataProtection().SetApplicationName("PaulaSouza").PersistKeysToFileSystem(new DirectoryInfo(storage.KeysPath!));
+builder.Services.AddDataProtection().SetApplicationName(builder.Configuration["DataProtection:ApplicationName"] ?? "PaulaSouza")
+    .PersistKeysToFileSystem(new DirectoryInfo(storage.KeysPath!));
 var trustedProxies=builder.Configuration.GetSection("TrustedProxies").Get<string[]>() ?? [];
 builder.Services.Configure<ForwardedHeadersOptions>(options => {
  options.ForwardedHeaders=ForwardedHeaders.XForwardedFor|ForwardedHeaders.XForwardedProto;
@@ -138,6 +202,14 @@ builder.Services.Configure<ForwardedHeadersOptions>(options => {
 });
 builder.Services.AddHttpsRedirection(options => options.HttpsPort=443);
 var app = builder.Build();
+if (role == "Worker")
+{
+    app.MapHealthChecks("/health/ready");
+    app.Run();
+    return;
+}
+if (app.Environment.IsDevelopment() && builder.Configuration["InstanceId"] is { } instance)
+    app.Use(async (ctx, next) => { ctx.Response.Headers["X-Instance"] = instance; await next(); });
 // Cultura brasileira para valores e datas; a ordem dos middlewares controla acesso e rotas.
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
 CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
@@ -145,6 +217,8 @@ if(trustedProxies.Length>0) app.UseForwardedHeaders();
 if(!app.Environment.IsDevelopment()) { app.UseExceptionHandler("/erro"); app.UseHsts(); app.UseHttpsRedirection(); }
 app.UseMiddleware<ApiExceptionMiddleware>();
 app.Use(async (context, next) => {
+ if (app.Environment.IsDevelopment() && System.Diagnostics.Activity.Current is { } activity)
+     context.Response.Headers["X-Trace-Id"] = activity.TraceId.ToString();
  context.Response.Headers.XContentTypeOptions="nosniff";
  context.Response.Headers.XFrameOptions="DENY";
  context.Response.Headers["Referrer-Policy"]="strict-origin-when-cross-origin";
@@ -153,12 +227,59 @@ app.Use(async (context, next) => {
  if(context.Request.Path.StartsWithSegments("/admin")) context.Response.Headers.CacheControl="no-store";
  await next();
 });
-// A pasta configurada é a única origem de /uploads; arquivos ausentes não voltam ao wwwroot.
+// O provedor S3 nunca consulta os arquivos estáticos locais.
 var uploadProviders = new List<IFileProvider> { new PhysicalFileProvider(storage.UploadsPath) };
 if (!string.IsNullOrWhiteSpace(storage.SecondaryUploadsPath) && Directory.Exists(storage.SecondaryUploadsPath)) uploadProviders.Add(new PhysicalFileProvider(storage.SecondaryUploadsPath));
 if (!string.IsNullOrWhiteSpace(storage.LegacyUploadsPath) && Directory.Exists(storage.LegacyUploadsPath)) uploadProviders.Add(new PhysicalFileProvider(storage.LegacyUploadsPath));
-app.Map("/uploads", uploads => uploads.UseStaticFiles(new StaticFileOptions { FileProvider = new CompositeFileProvider(uploadProviders) }));
-app.UseStaticFiles(); app.UseRouting(); app.UseCors("ConfiguredOrigins"); app.UseMiddleware<RequestRateLimitMiddleware>(); app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
+app.UseRouting();
+app.UseCors("ConfiguredOrigins");
+app.UseRateLimiter();
+app.UseAuthentication();
+app.Map("/uploads", uploads =>
+{
+    if (!objectStorageOptions.Provider.Equals("S3", StringComparison.OrdinalIgnoreCase))
+        uploads.UseStaticFiles(new StaticFileOptions { FileProvider = new CompositeFileProvider(uploadProviders) });
+    else
+        uploads.Run(async ctx =>
+        {
+            var name = ctx.Request.Path.Value?.TrimStart('/') ?? "";
+            var mime = Path.GetExtension(name).ToLowerInvariant() switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg", ".png" => "image/png", ".webp" => "image/webp", _ => null
+            };
+            if (mime == null || name.Length > 504 || ctx.Request.Method is not ("GET" or "HEAD") ||
+                name.Contains('\\') || name.Contains(':') || name.Split('/').Any(x => x is "" or "." or ".."))
+            { ctx.Response.StatusCode = 404; return; }
+            ctx.Response.Headers.CacheControl = "private, no-store";
+            var db = ctx.RequestServices.GetRequiredService<NpgsqlDataSource>();
+            await using (var access = db.CreateCommand("""
+                SELECT EXISTS (
+                    SELECT 1 FROM property_photos pp JOIN properties p ON pp.property_id=p.id
+                    WHERE pp.storage_key=@url AND (p.status='Publicado' OR @admin OR
+                        (@owner<>'' AND lower(p.owner_email)=lower(@owner)))
+                ) OR ((@admin OR @owner<>'') AND EXISTS (
+                    SELECT 1 FROM owner_property_requests r
+                    WHERE (@admin OR lower(r.owner_email)=lower(@owner))
+                    AND (r.form_json::jsonb->'photos') @> jsonb_build_array(@url::text)
+                ))
+                """))
+            {
+                access.Parameters.AddWithValue("url", "/uploads/" + name);
+                access.Parameters.AddWithValue("admin", ctx.User.IsInRole("Admin"));
+                access.Parameters.AddWithValue("owner", ctx.User.IsInRole("Owner") ? ctx.User.Identity?.Name ?? "" : "");
+                if (await access.ExecuteScalarAsync(ctx.RequestAborted) is not true)
+                { ctx.Response.StatusCode = 404; return; }
+            }
+            var objects = ctx.RequestServices.GetRequiredService<IObjectStorage>();
+            var generated = System.Text.RegularExpressions.Regex.IsMatch(name, @"^(owner-)?[a-fA-F0-9]{32}\.(jpg|jpeg|png)$");
+            await using var stream = await objects.OpenReadAsync("uploads/" + name, ctx.RequestAborted)
+                ?? (generated ? await objects.OpenReadAsync(name, ctx.RequestAborted) : null);
+            if (stream == null) { ctx.Response.StatusCode = 404; return; }
+            ctx.Response.ContentType = mime;
+            if (ctx.Request.Method == "GET") await stream.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+        });
+});
+app.UseStaticFiles(); app.UseMiddleware<RequestRateLimitMiddleware>(); app.UseAuthorization();
 app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
 {
     Predicate = _ => false

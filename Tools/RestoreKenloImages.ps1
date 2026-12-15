@@ -2,8 +2,8 @@ $ErrorActionPreference = 'Stop'
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $uploadsRoot = Join-Path $projectRoot 'wwwroot\uploads\migracao-kenlo'
-$psql = 'C:\Program Files\PostgreSQL\19\bin\psql.exe'
-$env:PGPASSWORD = 'PaulaApp2026!'
+$psql = if ($env:PAULA_SOUZA_PG_BIN) { Join-Path $env:PAULA_SOUZA_PG_BIN "psql.exe" } else { (Get-Command psql.exe -ErrorAction Stop).Source }
+if ([string]::IsNullOrWhiteSpace($env:PGPASSWORD) -and [string]::IsNullOrWhiteSpace($env:PGPASSFILE)) { throw "Configure PGPASSFILE ou PGPASSWORD externamente." }
 
 New-Item -ItemType Directory -Force -Path $uploadsRoot | Out-Null
 

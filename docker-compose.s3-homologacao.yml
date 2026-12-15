@@ -1,0 +1,36 @@
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    command: server -dir=/data -s3 -s3.config=/run/secrets/s3 -ip.bind=0.0.0.0 -volume.max=8
+    secrets: [s3]
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - ${PAULA_SOUZA_S3_DATA:?configure PAULA_SOUZA_S3_DATA}:/data
+    restart: "no"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9333/cluster/status >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  redis:
+    image: redis:7.4-alpine
+    command: redis-server /run/secrets/redis
+    secrets: [redis]
+    ports:
+      - "127.0.0.1:6384:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(awk '/^requirepass / {print $$2}' /run/secrets/redis) redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+volumes:
+  redis-data:
+secrets:
+  s3:
+    file: ${PAULA_SOUZA_SECRETS:?configure PAULA_SOUZA_SECRETS}/s3.json
+  redis:
+    file: ${PAULA_SOUZA_SECRETS:?configure PAULA_SOUZA_SECRETS}/redis.conf

@@ -1,94 +1,48 @@
-# Development Checkpoint — Paula Souza
+﻿# Checkpoint de desenvolvimento — 15 de dezembro de 2026
 
-## Objetivo
+## Retomada na estabilização final
 
-Registrar uma versão intermediária recuperável do Sistema Paula Souza, preservando o estado atual de desenvolvimento sem publicar uma versão de produção, executar deploy, aplicar migrations ou alterar o layout.
+A base é `92899b36b6f68474e64bc0e152b6ddbf239ebf28` em `checkpoint/paula-souza-distributed-storage`. O checkpoint local é `checkpoint/distributed-architecture-2026-12-15`. Confirme qualquer publicação com git ls-remote. Não presuma que a branch já existe no GitHub.
 
-## Estado confirmado
+**Restrição de publicação.** A revisão encontrou uma credencial de banco em scripts legados já presentes no histórico remoto. O conteúdo corrente passou a exigir configuração externa. A remoção no snapshot não corrige a exposição histórica. Antes de publicar, tratar o incidente com autorização do responsável e validar a substituição das credenciais afetadas. Não distribuir a história ou patches que mostrem linhas removidas.
 
-- Aplicação ASP.NET Core MVC direcionada a .NET 10.
-- PostgreSQL é a fonte de dados planejada e o runtime exige uma conexão configurada externamente.
-- `NpgsqlDataSource` centraliza pool, timeouts e conexão.
-- O armazenamento local continua sendo o provedor padrão de objetos.
-- A implementação compatível com S3 está presente, mas não foi homologada nem ativada para produção.
-- Health checks separados de liveness e readiness estão presentes.
-- Worker mensal usa lock advisory do PostgreSQL para evitar execução duplicada entre instâncias.
-- As migrations `002_operational_persistence` e `003_property_search_indexes` permanecem no estado atual e não foram aplicadas automaticamente.
-- O layout, as views, os estilos, os scripts visuais e os vínculos de fotografias foram preservados nesta etapa.
+A aplicação ASP.NET Core MVC em .NET 10 usa PostgreSQL e Npgsql para catálogo, filtros, paginação, contas e operações. Os modos Web, Proxy YARP e Worker usam o mesmo projeto. As réplicas compartilham chaves de Data Protection, Redis para limites de requisição e S3 privado com autorização no backend. O provedor local permanece disponível fora do perfil distribuído. O contrato de armazenamento, o validador de chaves, a ferramenta de migração, scripts PowerShell e migrations SQL acompanham o código.
 
-## Componentes preservados
+O [relatório da primeira homologação](RELATORIO_HOMOLOGACAO_DISTRIBUIDA.md) é histórico. Registra o ensaio com duas réplicas no mesmo computador, as fotos, a consistência comercial, os testes e os limites da medição. Não comprova alta disponibilidade ou capacidade máxima em produção. O [guia de escala](homologacao-escala.md) descreve o ambiente atual e prevalece sobre exemplos antigos de execução individual.
 
-- API pública com filtros, paginação e respostas sem campos administrativos.
-- Persistência PostgreSQL para catálogo e operações graduais.
-- `IObjectStorage`, `LocalObjectStorage`, `S3CompatibleObjectStorage` e `StorageKeyValidator`.
-- Manifesto somente leitura de fotografias com caminho, tamanho, SHA-256 e ordenação.
-- Scripts de importação/validação, backup, restore, homologação e medição.
-- Testes unitários, de segurança, integração e concorrência.
-- Recursos institucionais estáticos necessários ao layout.
+## Recuperar o código
 
-## Segurança e dados fora do Git
-
-Não fazem parte do checkpoint: senhas, connection strings reais, credenciais, tokens, chaves DPAPI/Data Protection, certificados privados, dados pessoais, dados operacionais, dumps, backups, logs, uploads, fotografias operacionais e arquivos de configuração da máquina.
-
-O `.gitignore` é mantido somente no workspace local e não deve ser adicionado ao commit. As exclusões locais também estão em `.git/info/exclude`. O conteúdo efetivamente staged deve ser sempre revisado antes do commit.
-
-As credenciais devem ser fornecidas por variáveis de ambiente, Secret Manager ou User Secrets. Nenhuma credencial real é necessária para compilar o código.
-
-## Dependências e configuração externa
-
-Restore dos projetos:
+No clone de trabalho que possui o checkpoint, use um diretório novo com a árvore Git. Isso preserva o desenvolvimento em curso sem copiar configurações privadas.
 
 ```powershell
+git rev-parse checkpoint/distributed-architecture-2026-12-15
+git worktree add --detach ..\PaulaSouza-recuperacao checkpoint/distributed-architecture-2026-12-15
+Set-Location ..\PaulaSouza-recuperacao
 dotnet restore PaulaSouza.csproj
-Get-ChildItem tests -Filter *.csproj -Recurse | ForEach-Object { dotnet restore $_.FullName }
+dotnet build PaulaSouza.csproj --no-restore
+dotnet build Tools/PaulaSouza.PhotoMigration/PaulaSouza.PhotoMigration.csproj
+dotnet test tests/PaulaSouza.UnitTests
 ```
 
-O banco pode ser configurado por `ConnectionStrings__Default` ou por `Database__Host`, `Database__Port`, `Database__Name`, `Database__Username`, `Database__Password` e `Database__SslMode`. Pool e timeouts usam as propriedades `Database__MinimumPoolSize`, `Database__MaximumPoolSize`, `Database__ConnectionTimeoutSeconds` e `Database__CommandTimeoutSeconds`.
+Use o SDK .NET 10 e as versões NuGet declaradas nos projetos. A compilação dispensa credenciais e fotos. Para continuar, confira os nomes com git branch --list e git ls-remote --heads origin e crie uma branch inédita com git switch -c. A política permanente de [AGENTS.md](../AGENTS.md) exige uma nova branch para cada push. Nunca publique diretamente em main ou master. Merge, PR, exclusão de branches e reescrita exigem autorização específica. Force push e deploy automático são proibidos.
 
-Para o armazenamento local, manter `ObjectStorage__Provider=Local` e configurar `ObjectStorage__Root` para um diretório externo ao repositório. Para S3, somente configurar o provedor após homologar endpoint, bucket, política de acesso, criptografia e credenciais externas.
+## Recuperar o ambiente externo
 
-## Validações executadas
+1. Em ambiente autorizado e isolado, recuperar separadamente o backup do PostgreSQL e conferir a identidade de homologação em 127.0.0.1, porta 5434, banco paula_souza_homologacao, usuário de aplicação sem privilégios administrativos. O schema de prontidão requer 002. A migration 003 continua adiada. Não iniciar scripts legados voltados ao banco oficial. Consultar [recuperação](disaster-recovery.md) antes de qualquer restauração. O script MySQL Database/restore-check.ps1 é legado, tem redirecionamento incompatível com PowerShell e não integra esse fluxo.
+2. Obter do responsável a configuração protegida para a identidade Windows de destino. A pasta indicada por Root precisa de instance.json e credentials.<usuário>.xml compatíveis com os scripts 5434. Não transportar DPAPI entre identidades ou computadores. Os padrões de alguns scripts antigos usam outros bancos e portas. Confirmar a identidade antes de executá-los.
+3. Recuperar os volumes persistentes do SeaweedFS e Redis, o diretório de chaves e as permissões do ambiente, as configurações protegidas, as fotos originais e os manifestos. Usar o mesmo discriminador de aplicação apenas nas réplicas do ambiente. Reconciliar PostgreSQL, objetos, ordenação e SHA-256 antes de liberar acesso. A presença das fontes não valida sua restauração conjunta.
+4. Seguir [partida distribuída](homologacao-escala.md). Validar primeiro a prontidão e depois executar os testes com a função de homologação. A suíte de concorrência insere e remove um lead sintético. O teste S3 cria e remove uma chave sintética exclusiva. Não executar esses testes contra produção.
+5. Os scripts históricos de imagens em Tools exigem psql no PATH ou PAULA_SOUZA_PG_BIN e autenticação externa por PGPASSFILE ou PGPASSWORD. O histórico usa PAULA_SOUZA_KENLO_RECORDS. Não fazem parte da partida nem devem ser executados para retomar este checkpoint.
 
-- Restore do projeto principal e dos quatro projetos de testes: concluído.
-- Build Release da aplicação principal: concluído com 0 erros e 12 avisos de nullable/parâmetro não utilizado.
-- Testes unitários: 3 aprovados.
-- Teste sintético de manifesto de fotografias: 7 aprovados.
-- Parser PowerShell: scripts válidos, exceto `Database/restore-check.ps1`, que usa redirecionamento `<` incompatível com a sintaxe PowerShell.
-- Testes de integração, segurança e concorrência: compilados, mas não executados com sucesso por ausência de `PAULASOUZA_HOMOLOG_CONNECTION`.
-- Nenhum teste usou a porta oficial 5432.
-- Nenhuma migration, restore, carga, backup ou alteração de infraestrutura foi executada.
-- Gitleaks não estava instalado; foi feita varredura manual sanitizada de nomes, assinaturas de segredo, arquivos rastreados e conteúdo staged.
+## Próxima etapa
 
-## Recuperação
+1. Completar a instrumentação OpenTelemetry.
+2. Homologar a entrega SMTP e a recuperação após falhas.
+3. Validar a recuperação conjunta de PostgreSQL, S3 e chaves persistentes.
+4. Realizar testes sustentados de desempenho sob autorização.
+5. Validar a arquitetura em máquinas independentes.
+6. Definir a redundância dos serviços compartilhados conforme os requisitos de produção.
+7. Preparar hospedagem, domínio, HTTPS, monitoramento, deploy e rollback.
+8. Retomar as 35 fotos ausentes apenas quando surgir uma nova fonte legítima.
 
-Em um clone limpo, usar a branch do checkpoint publicada no GitHub e executar:
-
-```powershell
-git clone --branch checkpoint/paula-souza-distributed-storage <URL_DO_REPOSITORIO> SistemaPaulaSouza
-cd SistemaPaulaSouza
-dotnet restore PaulaSouza.csproj
-dotnet build PaulaSouza.csproj --configuration Release
-```
-
-Depois, fornecer a conexão PostgreSQL e o diretório externo de objetos por configuração segura antes de iniciar:
-
-```powershell
-$env:ConnectionStrings__Default = '<connection-string-for-authorized-environment>'
-$env:ObjectStorage__Provider = 'Local'
-$env:ObjectStorage__Root = '<external-runtime-storage-root>'
-dotnet run --project PaulaSouza.csproj
-```
-
-O placeholder acima não é uma credencial e deve ser substituído somente no ambiente autorizado. A recuperação integral com dados reais exige backup externo do PostgreSQL, backup externo de fotografias, manifesto externo e credenciais fornecidas por mecanismo seguro.
-
-## Pendências conhecidas
-
-- Homologar PostgreSQL isolado em `127.0.0.1:5434` e executar os testes dependentes de `PAULASOUZA_HOMOLOG_CONNECTION`.
-- Validar a migration 003 com `EXPLAIN (ANALYZE, BUFFERS)` antes de aplicá-la.
-- Corrigir o fluxo de restauração do script `Database/restore-check.ps1` em uma alteração específica.
-- Homologar S3, migração segura de objetos e as 35 referências de fotografias ausentes.
-- Evoluir pool/backpressure, Redis, cache distribuído, rate limiting distribuído, workers independentes, filas duráveis, Data Protection compartilhado, OpenTelemetry, Docker, YARP, múltiplas instâncias e testes de carga/failover.
-
-## Continuidade
-
-O desenvolvimento deve continuar a partir da branch deste checkpoint. Nenhum merge, pull request, deploy ou alteração na `main`/ `master` faz parte desta etapa.
+O Git recupera o código e os recursos institucionais. Os dados reais, chaves, relatórios privados, capturas, backups e credenciais precisam de recuperação separada.

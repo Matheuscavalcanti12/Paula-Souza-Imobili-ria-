@@ -1,21 +1,35 @@
 using System.Collections.Concurrent;
+using StackExchange.Redis;
 
 namespace PaulaSouza.Services;
 
-public sealed class RequestRateLimitService
+public sealed class RequestRateLimitService(IConnectionMultiplexer? redis = null)
 {
     private sealed record Window(DateTimeOffset StartedAt, int Count);
     private readonly ConcurrentDictionary<string, Window> windows = new(StringComparer.Ordinal);
 
-    public (bool Allowed, int Remaining, TimeSpan RetryAfter) TryAcquire(string key, int limit, TimeSpan period)
+    public async ValueTask<(bool Allowed, int Remaining, TimeSpan RetryAfter)> TryAcquireAsync(string key, int limit, TimeSpan period)
     {
+        if (redis is not null)
+        {
+            const string script = """
+                local n = redis.call('INCR', KEYS[1])
+                if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+                return {n, redis.call('PTTL', KEYS[1])}
+                """;
+            var result = (RedisResult[])(await redis.GetDatabase().ScriptEvaluateAsync(
+                script, ["paulasouza:limit:" + key], [(long)period.TotalMilliseconds]))!;
+            var count = (long)result[0];
+            return (count <= limit, (int)Math.Max(0, limit - count), TimeSpan.FromMilliseconds((long)result[1]));
+        }
         var now = DateTimeOffset.UtcNow;
         while (true)
         {
             if (!windows.TryGetValue(key, out var current) || now - current.StartedAt >= period)
             {
                 var fresh = new Window(now, 1);
-                if (windows.TryAdd(key, fresh)) return (true, limit - 1, period);
+                if (current is null ? windows.TryAdd(key, fresh) : windows.TryUpdate(key, fresh, current))
+                    return (true, limit - 1, period);
                 continue;
             }
 
@@ -34,7 +48,14 @@ public sealed class RequestRateLimitMiddleware(RequestDelegate next, RequestRate
         if (context.Request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase) && GetRule(context.Request.Path) is { } rule)
         {
             var key = $"{rule.Name}:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
-            var result = limiter.TryAcquire(key, rule.Limit, rule.Period);
+            (bool Allowed, int Remaining, TimeSpan RetryAfter) result;
+            try { result = await limiter.TryAcquireAsync(key, rule.Limit, rule.Period); }
+            catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                context.Response.Headers.RetryAfter = "5";
+                return;
+            }
             context.Response.Headers["RateLimit-Limit"] = rule.Limit.ToString(System.Globalization.CultureInfo.InvariantCulture);
             context.Response.Headers["RateLimit-Remaining"] = result.Remaining.ToString(System.Globalization.CultureInfo.InvariantCulture);
             context.Response.Headers["RateLimit-Reset"] = Math.Max(1, (int)Math.Ceiling(result.RetryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);

@@ -5,25 +5,47 @@ using PaulaSouza.Models;
 
 namespace PaulaSouza.Services;
 
-// Worker seguro para múltiplas réplicas: somente uma instância executa o ciclo mensal.
+// O lock serializa consumidores. A confirmação SMTP e o banco não são uma transação.
 public sealed class MonthlyOwnerReportWorker(
     IPropertyRepository repo,
     IConfiguration config,
+    IHostApplicationLifetime lifetime,
     NpgsqlDataSource dataSource,
     ILogger<MonthlyOwnerReportWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var trial = config["Reports:TrialCode"];
+        if (trial != null)
+        {
+            var db = new NpgsqlConnectionStringBuilder(dataSource.ConnectionString);
+            if (db.Host != "127.0.0.1" || db.Port != 5434 || db.Database != "paula_souza_homologacao" ||
+                config["ProcessRole"] != "Worker" || !string.IsNullOrEmpty(config["Smtp:Host"]) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(trial, @"^SCALE-[A-F0-9]{12}$"))
+                throw new InvalidOperationException("Ensaio restrito à homologação.");
+        }
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (DateTime.UtcNow.Day == 1)
-                await SendReportsOnceAsync(stoppingToken);
+            if (trial != null || DateTime.UtcNow.Day == 1)
+            {
+                for (int attempt = 1; attempt <= 3; attempt++)
+                {
+                    try { await SendReportsOnceAsync(trial, stoppingToken); break; }
+                    catch (Exception ex) when (ex is IOException or NpgsqlException or SmtpException)
+                    {
+                        logger.LogWarning("Falha mensal {Type} tentativa {Attempt}", ex.GetType().Name, attempt);
+                        if (attempt == 3 || trial == null) break;
+                        await Task.Delay(TimeSpan.FromSeconds(attempt), stoppingToken);
+                    }
+                }
+            }
+            if (trial != null) { lifetime.StopApplication(); return; }
 
             await Task.Delay(TimeSpan.FromHours(24), stoppingToken);
         }
     }
 
-    private async Task SendReportsOnceAsync(CancellationToken token)
+    private async Task SendReportsOnceAsync(string? trial, CancellationToken token)
     {
         await using var lockConnection = await dataSource.OpenConnectionAsync(token);
         await using var lockCommand = new NpgsqlCommand(
@@ -40,6 +62,13 @@ public sealed class MonthlyOwnerReportWorker(
         {
             var host = config["Smtp:Host"];
             var from = config["Smtp:From"];
+            if (trial != null)
+            {
+                host = "localhost";
+                from = "trial@example.invalid";
+                logger.LogInformation("Ensaio adquiriu lock.");
+                await Task.Delay(Math.Clamp(config.GetValue<int>("Reports:TrialDelayMs"), 0, 30000), token);
+            }
             if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(from))
             {
                 logger.LogWarning("Relatório mensal não enviado: SMTP não configurado.");
@@ -54,8 +83,11 @@ public sealed class MonthlyOwnerReportWorker(
             if (!string.IsNullOrWhiteSpace(user))
                 client.Credentials = new NetworkCredential(user, config["Smtp:Password"]);
 
+            var now = DateTime.UtcNow;
+            var month = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
             foreach (var property in repo.GetAll().Where(x =>
-                         x.Status == "Publicado" && !string.IsNullOrWhiteSpace(x.OwnerEmail)))
+                         (trial == null ? x.Status == "Publicado" : x.Code == trial && x.OwnerEmail.EndsWith("@example.invalid", StringComparison.OrdinalIgnoreCase))
+                         && !string.IsNullOrWhiteSpace(x.OwnerEmail) && !(x.LastMonthlyReportAt >= month)))
             {
                 token.ThrowIfCancellationRequested();
                 using var mail = new MailMessage(
@@ -66,8 +98,24 @@ public sealed class MonthlyOwnerReportWorker(
                     $"- Visualizações: {property.ViewCount}\n" +
                     $"- Pessoas que visualizaram: {property.UniqueViewerCount}\n" +
                     $"- Bairro: {property.District}\n");
-                await client.SendMailAsync(mail, token);
-                repo.Save(property with { LastMonthlyReportAt = DateTime.UtcNow }, property.Code);
+                if (trial == null) await client.SendMailAsync(mail, token);
+                else
+                {
+                    var folder = Path.Combine(config["Storage:Root"]!, "trial-reports");
+                    Directory.CreateDirectory(folder);
+                    var file = Path.Combine(folder, $"{trial}-{month:yyyyMM}.txt");
+                    if (!File.Exists(file))
+                    {
+                        await File.WriteAllTextAsync(file + ".tmp", mail.Body, token);
+                        File.Move(file + ".tmp", file);
+                    }
+                }
+                await using var mark = new NpgsqlCommand(
+                    "UPDATE properties SET last_monthly_report_at=@now WHERE code=@code AND (last_monthly_report_at IS NULL OR last_monthly_report_at<@month)", lockConnection);
+                mark.Parameters.AddWithValue("code", property.Code);
+                mark.Parameters.AddWithValue("month", month);
+                mark.Parameters.AddWithValue("now", now);
+                logger.LogInformation("Relatórios mensais confirmados {Count}", await mark.ExecuteNonQueryAsync(token));
             }
         }
         finally

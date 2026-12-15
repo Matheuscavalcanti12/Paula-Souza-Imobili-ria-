@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using PaulaSouza.Models;
 using PaulaSouza.Services;
 using System.Globalization;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace PaulaSouza.Controllers;
 
@@ -13,6 +14,28 @@ public class HomeController(IPropertyRepository repo, AppointmentStorage appoint
     public async Task<IActionResult> Index(CancellationToken ct)
     {
         var all = (await repo.SearchPublishedAsync(new PropertyCatalogQuery(), ct)).ToList();
+        if (objectStorage is S3CompatibleObjectStorage)
+        {
+            // A vitrine usa os 12 primeiros imóveis. Nunca substituir a capa por outra foto.
+            var cache = HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
+            var covers = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in all)
+            {
+                if (property.Photos.FirstOrDefault() is not { } photo ||
+                    !photo.StartsWith("/uploads/", StringComparison.Ordinal)) continue;
+                var available = await cache.GetOrCreateAsync("cover:" + photo, async entry =>
+                {
+                    entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
+                    var name = photo["/uploads/".Length..];
+                    return await objectStorage.ExistsAsync(photo.TrimStart('/'), ct) ||
+                        (!name.Contains('/') && await objectStorage.ExistsAsync(name, ct));
+                });
+                if (available) covers.Add(property.Code);
+                if (covers.Count == 12) break;
+            }
+            var ranked = all.OrderByDescending(p => covers.Contains(p.Code)).ToList();
+            return View("IndexVisual", new Catalog(ranked.Where(p => p.Featured).ToList(), ranked));
+        }
         long PhotoQuality(Property property)
         {
             var photo = property.Photos.FirstOrDefault();

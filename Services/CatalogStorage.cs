@@ -15,7 +15,7 @@ public sealed class CatalogStorage : IDisposable
 
     public CatalogStorage(IWebHostEnvironment env, IConfiguration config)
     {
-        if (env.IsDevelopment())
+        if (env.IsDevelopment() && !config.GetValue<bool>("Storage:Shared"))
         {
             CatalogPath = Path.Combine(env.ContentRootPath, "Data", "properties.json");
             RuntimeDataPath = Path.Combine(env.ContentRootPath, "runtime-data");
@@ -57,8 +57,12 @@ public sealed class CatalogStorage : IDisposable
         if (!Directory.Exists(UploadsPath) || !Directory.Exists(KeysPath))
             throw new InvalidOperationException("O armazenamento precisa conter as pastas uploads e keys. Os imóveis são lidos exclusivamente do PostgreSQL.");
 
-        // O repositório JSON não coordena vários processos; impedir duas instâncias evita sobrescritas.
-        instanceLock = new FileStream(Path.Combine(root, ".instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        // Os serviços operacionais ativos usam PostgreSQL. Preserve a exclusividade no modo local.
+        var shared = config.GetValue<bool>("Storage:Shared");
+        if (shared && (config["ObjectStorage:Provider"] != "S3" || string.IsNullOrWhiteSpace(config.GetConnectionString("Redis"))))
+            throw new InvalidOperationException("Storage:Shared exige S3 e Redis.");
+        instanceLock = new FileStream(Path.Combine(root, ".instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite,
+            shared ? FileShare.ReadWrite : FileShare.None);
     }
 
     public void Dispose() => instanceLock?.Dispose();
