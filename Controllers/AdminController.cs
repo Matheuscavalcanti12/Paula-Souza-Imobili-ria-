@@ -63,7 +63,7 @@ public class AdminController(IPropertyRepository repo, AppointmentStorage appoin
   }
   if (!ModelState.IsValid)
   {
-   foreach (var item in ModelState.Where(x => x.Value.Errors.Count > 0)) logger.LogWarning("Falha de validação no cadastro: campo {Field}, valor {Value}, erro {Error}", item.Key, item.Value.AttemptedValue, item.Value.Errors.FirstOrDefault()?.ErrorMessage);
+   logger.LogWarning("Cadastro com {Count} erros de validação.", ModelState.ErrorCount);
   }
   // Em uma edição, recupera os dados anteriores para preservar fotos e campos importados.
   var previous=originalCode is null?null:repo.GetAll().FirstOrDefault(x=>x.Code.Equals(originalCode,StringComparison.OrdinalIgnoreCase));

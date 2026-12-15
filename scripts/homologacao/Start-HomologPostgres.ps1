@@ -8,6 +8,11 @@ $ErrorActionPreference = 'Stop'
 $pgBin = 'C:\Program Files\PostgreSQL\19\bin'
 $data = Join-Path $Root 'data'
 $credentials = Join-Path $Root 'credentials.xml'
+if ($Port -eq 5434) {
+    $metadata = Get-Content -LiteralPath (Join-Path $Root 'instance.json') -Raw | ConvertFrom-Json
+    if ($metadata.Host -ne '127.0.0.1' -or $metadata.Port -ne 5434 -or $metadata.Database -ne 'paula_souza_homologacao') { throw 'Invalid homologation identity.' }
+    $credentials = Join-Path $Root "credentials.$env:USERNAME.xml"
+}
 $log = Join-Path $Root 'postgresql.log'
 $errorLog = Join-Path $Root 'postgresql-error.log'
 

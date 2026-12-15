@@ -2,9 +2,10 @@ $ErrorActionPreference = 'Stop'
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $uploadsRoot = Join-Path $projectRoot 'wwwroot\uploads\migracao-kenlo'
-$rawRecords = 'C:\Users\mathe\AppData\Local\Temp\paula-publish-audit\Data\kenlo-importacao\raw-records.json'
-$psql = 'C:\Program Files\PostgreSQL\19\bin\psql.exe'
-$env:PGPASSWORD = 'PaulaApp2026!'
+$rawRecords = $env:PAULA_SOUZA_KENLO_RECORDS
+if ([string]::IsNullOrWhiteSpace($rawRecords)) { throw "Configure PAULA_SOUZA_KENLO_RECORDS." }
+$psql = if ($env:PAULA_SOUZA_PG_BIN) { Join-Path $env:PAULA_SOUZA_PG_BIN "psql.exe" } else { (Get-Command psql.exe -ErrorAction Stop).Source }
+if ([string]::IsNullOrWhiteSpace($env:PGPASSWORD) -and [string]::IsNullOrWhiteSpace($env:PGPASSFILE)) { throw "Configure PGPASSFILE ou PGPASSWORD externamente." }
 
 if (-not (Test-Path -LiteralPath $rawRecords)) { throw "Backup histórico não encontrado: $rawRecords" }
 New-Item -ItemType Directory -Force -Path $uploadsRoot | Out-Null
