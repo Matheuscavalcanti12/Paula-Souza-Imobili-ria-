@@ -9,16 +9,19 @@ public sealed class S3CompatibleObjectStorage : IObjectStorage
 {
     private readonly IAmazonS3 client;
     private readonly ObjectStorageOptions options;
+    private readonly OperationalTelemetry? telemetry;
 
-    public S3CompatibleObjectStorage(IAmazonS3 client, ObjectStorageOptions options)
+    public S3CompatibleObjectStorage(IAmazonS3 client, ObjectStorageOptions options, OperationalTelemetry? telemetry = null)
     {
         this.client = client;
         this.options = options;
+        this.telemetry = telemetry;
         if (string.IsNullOrWhiteSpace(options.Bucket)) throw new InvalidOperationException("ObjectStorage:Bucket não configurado.");
     }
 
     public async Task<ObjectStoragePutResult> PutAsync(string storageKey, Stream content, string? contentType, long? contentLength, CancellationToken cancellationToken = default)
     {
+        telemetry?.CountStorageOperation("put");
         var key = StorageKeyValidator.Normalize(storageKey);
         if (await ExistsAsync(key, cancellationToken)) throw new IOException("A storage key já existe; sobrescrita não autorizada.");
         var temporaryPath = Path.Combine(Path.GetTempPath(), "paulasouza-object-" + Guid.NewGuid().ToString("N") + ".uploading");
@@ -52,6 +55,7 @@ public sealed class S3CompatibleObjectStorage : IObjectStorage
 
     public async Task<Stream?> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default)
     {
+        telemetry?.CountStorageOperation("get");
         try
         {
             var response = await client.GetObjectAsync(new GetObjectRequest { BucketName = options.Bucket, Key = StorageKeyValidator.Normalize(storageKey) }, cancellationToken);
@@ -62,12 +66,14 @@ public sealed class S3CompatibleObjectStorage : IObjectStorage
 
     public async Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken = default)
     {
+        telemetry?.CountStorageOperation("head");
         try { await client.GetObjectMetadataAsync(new GetObjectMetadataRequest { BucketName = options.Bucket, Key = StorageKeyValidator.Normalize(storageKey) }, cancellationToken); return true; }
         catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { return false; }
     }
 
     public async Task<ObjectStorageMetadata?> GetMetadataAsync(string storageKey, CancellationToken cancellationToken = default)
     {
+        telemetry?.CountStorageOperation("metadata");
         var key = StorageKeyValidator.Normalize(storageKey);
         try
         {

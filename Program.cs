@@ -29,6 +29,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 var role = builder.Configuration["ProcessRole"] ?? "Combined";
+builder.Services.AddSingleton<OperationalTelemetry>();
 if (role == "Proxy")
 {
     builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetRequiredSection("ReverseProxy"))
@@ -38,6 +39,12 @@ if (role == "Proxy")
     {
         pipeline.Use(async (ctx, next) =>
         {
+            // O diagnóstico é somente local da réplica; nunca o encaminhar pelo gateway.
+            if (ctx.Request.Path.StartsWithSegments("/ops/telemetry"))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
             var feature = ctx.GetReverseProxyFeature();
             var candidates = feature.AvailableDestinations;
             await next();
@@ -56,6 +63,8 @@ if (role == "Proxy")
         pipeline.UseLoadBalancing();
         pipeline.UsePassiveHealthChecks();
     });
+    if (builder.Configuration.GetValue<bool>("Telemetry:DiagnosticsEndpointEnabled") && builder.Environment.IsDevelopment())
+        proxy.MapGet("/ops/telemetry", (OperationalTelemetry telemetry) => Results.Json(telemetry.Snapshot(builder.Configuration["InstanceId"] ?? "proxy")));
     proxy.Run();
     return;
 }
@@ -202,9 +211,17 @@ builder.Services.Configure<ForwardedHeadersOptions>(options => {
 });
 builder.Services.AddHttpsRedirection(options => options.HttpsPort=443);
 var app = builder.Build();
+if (builder.Configuration.GetValue<bool>("Telemetry:DiagnosticsEndpointEnabled") && !app.Environment.IsDevelopment())
+    throw new InvalidOperationException("Telemetry:DiagnosticsEndpointEnabled só pode ser usado em Development.");
 if (role == "Worker")
 {
+    app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+    {
+        Predicate = _ => false
+    });
     app.MapHealthChecks("/health/ready");
+    if (builder.Configuration.GetValue<bool>("Telemetry:DiagnosticsEndpointEnabled"))
+        app.MapGet("/ops/telemetry", (OperationalTelemetry telemetry) => Results.Json(telemetry.Snapshot(builder.Configuration["InstanceId"] ?? "worker")));
     app.Run();
     return;
 }
@@ -288,5 +305,7 @@ app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.Health
 {
     Predicate = check => check.Tags.Contains("readiness")
 });
+if (builder.Configuration.GetValue<bool>("Telemetry:DiagnosticsEndpointEnabled"))
+    app.MapGet("/ops/telemetry", (OperationalTelemetry telemetry) => Results.Json(telemetry.Snapshot(builder.Configuration["InstanceId"] ?? "web")));
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
 app.Run();

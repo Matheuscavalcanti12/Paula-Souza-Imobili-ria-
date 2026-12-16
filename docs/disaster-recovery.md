@@ -1,5 +1,13 @@
 # Recuperação de desastre - Etapa 5
 
+## Atualização da Etapa 4
+
+Na retomada, Redis, SeaweedFS e Mailpit ficaram saudáveis, mas PostgreSQL 5434 permaneceu parado; `postmaster.pid` antigo não foi removido conforme restrição. O teste integrado PostgreSQL + objetos S3 + chaves Data Protection não foi executado. A retomada deve restaurar em ambiente isolado, reconciliar registros, `storage_key`, ordenação, imagem principal e SHA-256, e só então iniciar a aplicação. RPO/RTO não foram medidos nesta sessão.
+
+## Estado verificado em 16/12/2026
+
+PostgreSQL 5434 foi posteriormente iniciado pelo operador e aceitou conexões; os bloqueios anteriores foram reclassificados como pré-condição de infraestrutura, sem evidência de corrupção ou defeito funcional. O teste conjunto PostgreSQL + objetos S3 + chaves Data Protection ainda não foi executado em ambiente isolado, portanto RPO/RTO continuam não medidos.
+
 ## Health checks
 
 - /health/live: liveness, sem dependência do PostgreSQL.

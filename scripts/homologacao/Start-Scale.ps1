@@ -4,12 +4,15 @@ param(
     [ValidateSet('Redis','S3','Postgres')][string]$Offline,
     [ValidatePattern('^SCALE-[A-F0-9]{12}$')][string]$TrialCode,
     [ValidateRange(0,30000)][int]$TrialDelayMs = 0,
+    [switch]$TrialSmtp,
+    [ValidateRange(1,65535)][int]$TrialSmtpPort = 1025,
     [string]$Base = "$env:LOCALAPPDATA\PaulaSouza\Scale5434",
-    [string]$Root = 'C:\PaulaSouzaInfra\Homologacao-5434'
+    [string]$Root = 'C:\PaulaSouzaInfra\Homologacao-5434',
+    [string]$DllPath = ''
 )
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path "$PSScriptRoot\..\..").Path
-$dll = Join-Path $project 'bin\Debug\net10.0\PaulaSouza.dll'
+$dll = if ([string]::IsNullOrWhiteSpace($DllPath)) { Join-Path $project 'bin\Debug\net10.0\PaulaSouza.dll' } else { (Resolve-Path -LiteralPath $DllPath).Path }
 if (!(Test-Path $dll)) { throw 'Build PaulaSouza.csproj first.' }
 foreach ($dir in 'logs','keys','uploads','data') { [void][IO.Directory]::CreateDirectory("$base\$dir") }
 foreach ($port in $Ports) {
@@ -28,6 +31,7 @@ foreach ($port in $Ports) {
     $vars['ASPNETCORE_URLS'] = "http://127.0.0.1:$port"
     $vars['DOTNET_ENVIRONMENT'] = $vars['ASPNETCORE_ENVIRONMENT'] = 'Development'
     $vars['InstanceId'] = "node-$port"
+    $vars['Telemetry__DiagnosticsEndpointEnabled'] = 'true'
     $vars['AllowedHosts'] = 'localhost;127.0.0.1'
     if ($port -eq 5180) {
         $vars['DOTNET_ENVIRONMENT'] = $vars['ASPNETCORE_ENVIRONMENT'] = 'Proxy'
@@ -63,10 +67,19 @@ foreach ($port in $Ports) {
         $vars['Smtp__Host']=''
         $vars['TrustedProxies__0']='127.0.0.1'
         $vars['ProcessRole']=if ($port -in 5183,5184) { 'Worker' } else { 'Web' }
-        if ($TrialCode) {
+        $captureDiagnostics = ($port -eq 5185 -or $TrialCode)
+        if ($captureDiagnostics) {
             $vars['Reports__TrialCode']=$TrialCode
             $vars['Reports__TrialDelayMs']=[string]$TrialDelayMs
+            if ($TrialSmtp) {
+                $vars['Reports__TrialSmtp']='true'
+                $vars['Smtp__Host']='127.0.0.1'
+                $vars['Smtp__Port']=[string]$TrialSmtpPort
+                $vars['Smtp__EnableSsl']='false'
+                $vars['Smtp__From']='trial@example.invalid'
+            }
             $start.RedirectStandardOutput=$true
+            $start.RedirectStandardError=$true
             $vars['Logging__LogLevel__Default']='Warning'
             $vars['Logging__LogLevel__PaulaSouza.Services.MonthlyOwnerReportWorker']='Information'
         }
@@ -78,17 +91,28 @@ foreach ($port in $Ports) {
     }
     $process = [Diagnostics.Process]::Start($start)
     $process.Id | Set-Content "$base\logs\$port.pid"
+    $stdoutTask = if ($captureDiagnostics) { $process.StandardOutput.ReadToEndAsync() } else { $null }
+    $stderrTask = if ($captureDiagnostics) { $process.StandardError.ReadToEndAsync() } else { $null }
     Write-Output "Port $port PID $($process.Id)"
     if ($TrialCode) {
-        $log = $process.StandardOutput.ReadToEndAsync()
         if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'Trial timeout' }
-        $log.Result -split "`n" | Where-Object { $_ -match 'lock|mensal|confirmados' }
+        $stdout = $stdoutTask.GetAwaiter().GetResult()
+        $stderr = $stderrTask.GetAwaiter().GetResult()
+        $stdout | Set-Content "$base\logs\$port.stdout.log" -Encoding UTF8
+        $stderr | Set-Content "$base\logs\$port.stderr.log" -Encoding UTF8
+        $stdout -split "`n" | Where-Object { $_ -match 'lock|mensal|confirmados|Falha' }
         continue
     }
     if ($Offline) { continue }
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
-        if ($process.HasExited) { throw "Process on $port exited with code $($process.ExitCode)" }
+        if ($process.HasExited) {
+            if ($captureDiagnostics) {
+                $stdoutTask.GetAwaiter().GetResult() | Set-Content "$base\logs\$port.stdout.log" -Encoding UTF8
+                $stderrTask.GetAwaiter().GetResult() | Set-Content "$base\logs\$port.stderr.log" -Encoding UTF8
+            }
+            throw "Process on $port exited with code $($process.ExitCode). Diagnostics: $base\logs\$port.stdout.log and $base\logs\$port.stderr.log"
+        }
         try {
             $health = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri "http://127.0.0.1:$port/health/ready"
             if ($health.StatusCode -eq 200 -and $health.Content -eq 'Healthy') { break }

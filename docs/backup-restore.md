@@ -1,5 +1,13 @@
 # Backup e restauração - Etapa 5
 
+## Atualização da Etapa 4
+
+Nenhum backup ou restauração adicional foi executado. A recuperação permanece bloqueada até existir PostgreSQL 5434 operacional ou ambiente isolado autorizado. Mailpit e telemetria local não substituem proteção externa. Manter PostgreSQL, objetos S3, manifestos, chaves Data Protection e configurações protegidas no inventário de recuperação; não copiar segredos para o repositório.
+
+## Estado verificado em 16/12/2026
+
+O runner confirmou a identidade do PostgreSQL 5434 e os testes funcionais passaram. A restauração conjunta não foi repetida: o procedimento isolado PostgreSQL já validado foi preservado e ainda falta ambiente autorizado para coordenar banco, objetos S3, manifestos, chaves Data Protection e configurações sem sobrescrever volumes.
+
 ## Estado atual
 
 - O backup local dentro do processo web permanece implementado em DatabaseBackupService.

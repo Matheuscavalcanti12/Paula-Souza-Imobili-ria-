@@ -46,3 +46,34 @@ Use o SDK .NET 10 e as versões NuGet declaradas nos projetos. A compilação di
 8. Retomar as 35 fotos ausentes apenas quando surgir uma nova fonte legítima.
 
 O Git recupera o código e os recursos institucionais. Os dados reais, chaves, relatórios privados, capturas, backups e credenciais precisam de recuperação separada.
+
+## Registro do checkpoint operacional da Etapa 4 — 16/12/2026
+
+Este registro preserva o estado local autorizado após o encerramento operacional da Etapa 4 e antes da auditoria geral de segurança. A publicação prevista é exclusivamente na branch inédita `checkpoint/etapa4-operacional-2026-12-16`, sem Pull Request, merge, deploy, force push ou alteração de branches anteriores. O ponto de partida foi `checkpoint/distributed-architecture-2026-12-15` no commit `c89a04ba72c234ecc3c0b0ce699faf7f7b4417c9`; o hash do checkpoint publicado deve ser obtido pelo commit remoto da nova branch.
+
+### Evidências operacionais registradas
+
+- Infraestrutura: YARP 5180, Backend A 5181, Backend B 5182, Worker 5183, PostgreSQL de homologação 5434, Redis 6384, SeaweedFS 8333 e Mailpit 1025/8025.
+- YARP, os dois backends e o worker tiveram liveness e readiness aprovadas.
+- Medição do operador: 30 segundos, concorrência 4, 1.608 requisições, 0 erros, 53,6 requisições/segundo, 804 requisições em cada backend, p50 62,97 ms, p95 114,13 ms e p99 182,03 ms. Isso não representa a capacidade máxima do sistema.
+- Última regressão do operador: 10 testes descobertos, 8 aprovados, 0 reprovados e 2 ignorados em 4 projetos. Os ignorados foram `PrivateBucketPreservesBytesAndRejectsOverwrite` e `RestoredDatabaseMatchesSyntheticS3ObjectByKeyAndSha256`; não são classificados como aprovados.
+- As evidências acima são registro operacional informado pelo operador e não substituem as validações limpas executadas neste ciclo.
+
+### Conteúdo preservado e validações
+
+O checkpoint inclui as alterações legítimas de Etapa 4 em telemetria operacional, worker, armazenamento S3 compatível, composição de homologação, scripts de partida/medição, testes de recuperação integrada e documentação técnica. Layout, Views Razor, recursos institucionais, fotos operacionais e dados comerciais não foram alterados nem copiados para o GitHub.
+
+O relatório final deve registrar os resultados realmente executados de restore, build, testes, validação Docker Compose, sintaxe dos scripts, varredura de segredos e clone independente. Testes ignorados, bloqueados por configuração externa ou não executados não devem ser declarados aprovados.
+
+### Dados externos protegidos
+
+A recuperação integral exige, fora do repositório, backup externo do PostgreSQL, fotos originais, objetos SeaweedFS, manifestos de integridade, volumes/configuração protegida do Redis, chaves de Data Protection, credenciais DPAPI e variáveis/segredos fornecidos por mecanismo autorizado. Esses dados não devem ser adicionados à branch. O PostgreSQL oficial na porta 5432 não deve ser acessado; a homologação usa 5434. Nenhuma senha, DPAPI, credencial ou migration foi alterada ou executada neste checkpoint.
+
+### Pendências para a retomada
+
+- Auditoria geral de segurança, somente após este checkpoint.
+- Recuperação integrada PostgreSQL + S3 + Data Protection e validação funcional na porta 5185.
+- OpenTelemetry centralizado, cenários SMTP restantes e comparação controlada de desempenho.
+- Distribuição entre máquinas independentes e redundância dos serviços compartilhados.
+- Homologação S3, migração segura dos arquivos e investigação das 35 referências de fotografias originalmente ausentes.
+- Pool de conexões, backpressure, Redis/cache distribuído, rate limiting distribuído, workers independentes, filas duráveis, Docker, YARP/load balancer, múltiplas instâncias e testes de carga/failover.
