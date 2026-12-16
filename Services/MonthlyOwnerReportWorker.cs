@@ -11,7 +11,8 @@ public sealed class MonthlyOwnerReportWorker(
     IConfiguration config,
     IHostApplicationLifetime lifetime,
     NpgsqlDataSource dataSource,
-    ILogger<MonthlyOwnerReportWorker> logger) : BackgroundService
+    ILogger<MonthlyOwnerReportWorker> logger,
+    OperationalTelemetry telemetry) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -20,7 +21,8 @@ public sealed class MonthlyOwnerReportWorker(
         {
             var db = new NpgsqlConnectionStringBuilder(dataSource.ConnectionString);
             if (db.Host != "127.0.0.1" || db.Port != 5434 || db.Database != "paula_souza_homologacao" ||
-                config["ProcessRole"] != "Worker" || !string.IsNullOrEmpty(config["Smtp:Host"]) ||
+                config["ProcessRole"] != "Worker" ||
+                (!string.IsNullOrEmpty(config["Smtp:Host"]) && !config.GetValue<bool>("Reports:TrialSmtp")) ||
                 !System.Text.RegularExpressions.Regex.IsMatch(trial, @"^SCALE-[A-F0-9]{12}$"))
                 throw new InvalidOperationException("Ensaio restrito à homologação.");
         }
@@ -33,6 +35,8 @@ public sealed class MonthlyOwnerReportWorker(
                     try { await SendReportsOnceAsync(trial, stoppingToken); break; }
                     catch (Exception ex) when (ex is IOException or NpgsqlException or SmtpException)
                     {
+                        telemetry.CountWorkerRetry();
+                        telemetry.CountSmtpFailure();
                         logger.LogWarning("Falha mensal {Type} tentativa {Attempt}", ex.GetType().Name, attempt);
                         if (attempt == 3 || trial == null) break;
                         await Task.Delay(TimeSpan.FromSeconds(attempt), stoppingToken);
@@ -62,7 +66,14 @@ public sealed class MonthlyOwnerReportWorker(
         {
             var host = config["Smtp:Host"];
             var from = config["Smtp:From"];
-            if (trial != null)
+            if (trial != null && config.GetValue<bool>("Reports:TrialSmtp"))
+            {
+                if (!string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Ensaio SMTP restrito ao Mailpit local.");
+                logger.LogInformation("Ensaio SMTP local habilitado.");
+            }
+            else if (trial != null)
             {
                 host = "localhost";
                 from = "trial@example.invalid";
@@ -90,6 +101,7 @@ public sealed class MonthlyOwnerReportWorker(
                          && !string.IsNullOrWhiteSpace(x.OwnerEmail) && !(x.LastMonthlyReportAt >= month)))
             {
                 token.ThrowIfCancellationRequested();
+                telemetry.CountSmtpAttempt();
                 using var mail = new MailMessage(
                     from,
                     property.OwnerEmail,
@@ -98,7 +110,7 @@ public sealed class MonthlyOwnerReportWorker(
                     $"- Visualizações: {property.ViewCount}\n" +
                     $"- Pessoas que visualizaram: {property.UniqueViewerCount}\n" +
                     $"- Bairro: {property.District}\n");
-                if (trial == null) await client.SendMailAsync(mail, token);
+                if (trial == null || config.GetValue<bool>("Reports:TrialSmtp")) await client.SendMailAsync(mail, token);
                 else
                 {
                     var folder = Path.Combine(config["Storage:Root"]!, "trial-reports");
@@ -116,6 +128,7 @@ public sealed class MonthlyOwnerReportWorker(
                 mark.Parameters.AddWithValue("month", month);
                 mark.Parameters.AddWithValue("now", now);
                 logger.LogInformation("Relatórios mensais confirmados {Count}", await mark.ExecuteNonQueryAsync(token));
+                telemetry.CountWorkerCompleted();
             }
         }
         finally

@@ -2,6 +2,211 @@
 
 > Registro histórico da primeira homologação, anterior à preparação do checkpoint. Os PIDs, hash do binário e medições abaixo são daquela execução. O versionamento não repetiu a migração, o failover ou a carga. Veja [continuidade e recuperação](DEVELOPMENT_CHECKPOINT.md).
 
+## Atualização da Etapa 4 — estabilização operacional (15/12/2026)
+
+Esta seção registra somente o trabalho executado nesta sessão. Os números e ensaios abaixo de “Atualização” não reutilizam as medições históricas do relatório original.
+
+### A. Resumo executivo
+
+Estado inicial: YARP, duas réplicas, worker independente, PostgreSQL 5434, Redis e SeaweedFS já estavam homologados localmente; faltavam coleta operacional contínua e um SMTP sintético integrado. Estado final: foi adicionada coleta local opt-in de `Activity`/`Meter`, buffer sanitizado de traces, contadores de SMTP/worker/S3 e Mailpit restrito ao loopback no Compose. Views Razor, CSS, JavaScript, schema, dados comerciais, fotografias e credenciais não foram alterados.
+
+Benefícios: evidência local de métricas/traces sem exportação externa, identificação por réplica e contagem das operações críticas. Bloqueios reais: as variáveis externas do ambiente não estavam carregadas para iniciar a homologação completa; a consulta ao remote GitHub falhou por rede; SMTP, recuperação integrada, carga sustentada e máquinas independentes não foram declarados aprovados.
+
+### B. OpenTelemetry e observabilidade
+
+- `Services/OperationalTelemetry.cs` escuta `Activity` emitida por ASP.NET Core/YARP/Npgsql/Redis/HttpClient quando disponível e instrumentos `Meter` do runtime, sem registrar URL completa, cookies, tokens, SQL, e-mails ou dados de imóveis.
+- Contadores próprios: tentativas/falhas SMTP, retries/conclusões do worker e operações S3. O buffer mantém no máximo 200 spans sanitizados e evita tags de cardinalidade excessiva.
+- Endpoint local opt-in: `/ops/telemetry`, habilitado pelo script de escala em Development. Não há exportador OTLP nem visualizador externo nesta sessão.
+- Critério de aceite do fluxo real YARP→backend→dependências: **NÃO EXECUTADO**. Build do coletor: **APROVADO**.
+
+### C. SMTP e worker
+
+O worker existente foi reutilizado: lock advisory, três tentativas e registro posterior permanecem. Mailpit foi acrescentado às portas locais 1025/8025, com destinatários sintéticos. A confirmação SMTP e o banco continuam sem transação distribuída; entrega exatamente uma vez não é prometida.
+
+Fluxo completo, falha temporária/permanente, reinício e recuperação nesta sessão: **NÃO EXECUTADO**.
+
+### D. Recuperação integrada
+
+O procedimento documentado permanece isolado: restaurar PostgreSQL, objetos S3, manifestos SHA-256, chaves Data Protection e configurações protegidas, reconciliar `storage_key`, ordenação, imagem principal e autorização e somente depois iniciar a aplicação. Nenhum volume operacional foi sobrescrito e nenhuma migração de fotografias foi repetida.
+
+Teste integrado e tempos RPO/RTO: **NÃO EXECUTADO / NÃO MEDIDOS**. Requisitos comerciais dependem de aprovação do responsável.
+
+### E. Desempenho
+
+| Indicador | Uma réplica | Duas réplicas | Variação |
+|---|---:|---:|---:|
+| Nova rodada sustentada | não executada | não executada | não aplicável |
+| Throughput, p50, p95, p99, erros e rejeições | não executados | não executados | não aplicável |
+| CPU, memória, conexões PG, Redis e S3 | não executados | não executados | não aplicável |
+
+Os valores históricos do relatório original permanecem históricos. Critério de carga sustentada: **NÃO EXECUTADO**.
+
+### F. Portabilidade
+
+Foram preservadas configurações externas de `InstanceId`, Data Protection, S3 e Redis; não foram abertas portas ou contratada infraestrutura. Execução em máquinas independentes: **NÃO COMPROVADA**.
+
+### G. Testes automatizados
+
+| Projeto | Executados | Aprovados | Reprovados | Ignorados | Código de saída |
+|---|---:|---:|---:|---:|---:|
+| PaulaSouza.UnitTests | 3 | 3 | 0 | 0 | 0 |
+| PaulaSouza.IntegrationTests | 4 | 0 | 3 | 1 | 1 |
+| PaulaSouza.SecurityTests | 1 | 0 | 1 | 0 | 1 |
+| PaulaSouza.ConcurrencyTests | 1 | 0 | 1 | 0 | 1 |
+| Build PaulaSouza.csproj | concluído | 1 | 0 | 0 | 0 |
+
+### H. Arquivos modificados
+
+| Arquivo | Alteração | Justificativa/benefício | Teste | Rollback |
+|---|---|---|---|---|
+| `Services/OperationalTelemetry.cs` | Listener local de Activity/Meter | Telemetria sanitizada sem serviço externo | Build | Remover arquivo e registro |
+| `Program.cs` | Registro e endpoint opt-in | Identificação/correlação local | Build | Remover blocos de telemetria |
+| `Services/MonthlyOwnerReportWorker.cs` | Contadores SMTP/retry/conclusão | Medição do worker | Build | Remover chamadas |
+| `Services/S3CompatibleObjectStorage.cs` | Contagem por operação | Medição S3 sem conteúdo | Build | Remover chamadas |
+| `docker-compose.s3-homologacao.yml` | Mailpit loopback | SMTP sintético | `docker compose config -q` | Remover serviço Mailpit |
+| `scripts/homologacao/Start-Scale.ps1` | Habilita endpoint em Development | Coleta por réplica | Build/inspeção | Remover variável |
+
+### I. Pendências
+
+- **Bloqueio operacional:** dependências externas exigem segredos carregados; SMTP, recuperação e carga permanecem pendentes.
+- **Bloqueio de segurança:** auditoria geral não foi iniciada; credenciais históricas permanecem fora do escopo de publicação.
+- **Bloqueio para produção:** falta redundância aprovada para PostgreSQL, Redis, S3, chaves, gateway e SMTP.
+- **Melhoria futura não bloqueante:** exportador OTLP/visualizador dedicado somente após decisão de infraestrutura.
+- **Dependência externa:** máquinas independentes e requisitos comerciais de RPO/RTO.
+
+### J. Próxima etapa
+
+Preservar integralmente para a auditoria futura: OWASP ASVS Nível 2, OWASP Top 10 e WSTG; SAST de SQLi/XSS/CSRF/IDOR-BOLA/SSRF/mass assignment/path traversal/uploads/exceções/criptografia/autorização; SCA de NuGet/.NET/Npgsql/AWSSDK/YARP/Redis/SeaweedFS/PostgreSQL/Docker/JavaScript; credenciais e histórico Git; DPAPI/Data Protection; permissões PostgreSQL/SCRAM/pg_hba, TLS, Redis ACL, bucket privado, Docker/WSL, YARP/headers, backends, retries e diagnósticos; DAST passivo e ativo controlado; LGPD; severidade, evidência, priorização e regressão. A auditoria não foi iniciada.
+
+### K. Evidências e critérios de aceite
+
+- `git status`, `git diff --check`, build e `dotnet test tests/PaulaSouza.UnitTests` foram executados; 3/3 unitários passaram.
+- `docker compose -p ps5434 -f docker-compose.s3-homologacao.yml config -q` passou sem imprimir segredos.
+- OpenTelemetry efetivo, SMTP, recuperação integrada, worker interrompido, carga sustentada e independentes: **NÃO EXECUTADOS**.
+- Ausência de alterações em layout/fotografias: **APROVADO por escopo**, sem nova verificação do catálogo.
+- Documentação atualizada e escopo da auditoria futura preservado: **APROVADO**.
+
+## Retomada da Etapa 4 — execução de 16/12/2026
+
+### Estado inicial da infraestrutura
+
+Docker Desktop estava aberto, mas o Engine não respondia inicialmente. Após a inicialização pelo comando oficial, o Engine 29.10.2 ficou disponível. Redis 6384, SeaweedFS S3 8333 e Mailpit 1025/8025 foram iniciados pelos serviços existentes do Compose, sem remoção de volumes, e ficaram saudáveis. PostgreSQL 5434 permaneceu bloqueado: `pg_ctl status` informou que não havia servidor ativo, `pg_isready` recusou a conexão e o `postmaster.pid` contém PID antigo; o log registra shutdown às 23:10. Conforme a restrição, o arquivo não foi removido e a instância não foi reparada.
+
+YARP/backends/worker não foram iniciados porque dependem do PostgreSQL 5434 indisponível. Uma tentativa isolada de YARP 5180 não produziu listener e foi encerrada para não deixar processo órfão.
+
+### Resultados da retomada
+
+| Critério | Resultado | Evidência/limite |
+|---|---|---|
+| Docker Engine/Compose | **APROVADO** | Engine 29.10.2; Compose 5.8.1 |
+| Redis 6384 | **APROVADO** | container saudável/listener local |
+| SeaweedFS 8333 | **APROVADO** | container saudável; S3 sem assinatura respondeu 403 |
+| Mailpit | **APROVADO** | container saudável; API local respondeu 200 |
+| PostgreSQL 5434 | **BLOQUEADO POR INFRAESTRUTURA** | serviço parado e `postmaster.pid` stale; não removido |
+| Integration/Security/Concurrency via runner oficial | **BLOQUEADO POR INFRAESTRUTURA** | runner interrompido pelo `psql` com connection refused em 5434 |
+| Integração S3 sintética | **APROVADO** | 1/1 teste passou usando credencial em memória; chave temporária removida pelo teste |
+| OpenTelemetry ponta a ponta | **BLOQUEADO POR INFRAESTRUTURA** | backend/5434 indisponível; sem evidência YARP→backend→dependências |
+| SMTP/worker | **BLOQUEADO POR INFRAESTRUTURA** | worker exige PostgreSQL; Mailpit está saudável |
+| Recuperação integrada | **NÃO EXECUTADO** | não iniciar restauração sem ambiente PostgreSQL isolado operacional |
+| Desempenho uma vs. duas réplicas | **BLOQUEADO POR INFRAESTRUTURA** | backends não puderam ser iniciados |
+| Portabilidade | **NÃO EXECUTADO** | nenhuma máquina independente disponível |
+
+As falhas anteriores e as atuais dependentes do PostgreSQL foram reclassificadas como pré-condição/infraestrutura; não constituem evidência de vulnerabilidade, corrupção ou defeito funcional. Não foram feitas otimizações, migrations, alterações em dados, layout, fotos ou credenciais.
+
+### Evidências reproduzíveis da retomada
+
+- `docker desktop status` e `docker version`: Engine disponível após inicialização.
+- `docker compose -p ps5434 -f docker-compose.s3-homologacao.yml up -d`: Redis, SeaweedFS e Mailpit iniciados sem remoção de volumes.
+- `Run-HomologationTests.ps1 -Root C:\PaulaSouzaInfra\Homologacao-5434 -NoRestore`: bloqueio reproduzível em `psql`/5434.
+- `dotnet test ... --filter FullyQualifiedName~S3StorageTests`: 1 aprovado.
+- `http://127.0.0.1:8025/api/v1/messages`: HTTP 200.
+
+## Validação com infraestrutura restabelecida — 16/12/2026
+
+O binário efetivamente usado foi `bin/Debug/net10.0/PaulaSouza.dll`, recompilado do estado local. O checkpoint remoto foi apenas referência. Não houve acesso ao PostgreSQL 5432, migration 003, remoção de volumes, alteração de credenciais, dados comerciais ou fotografias.
+
+| Componente | Teste executado | Resultado | Evidência | Status |
+|---|---|---|---|---|
+| PostgreSQL 5434 | `pg_isready`, identidade e runner oficial | conexão aceita; banco/role esperados | `retomada-final-runner.log` | **APROVADO** |
+| Redis/SeaweedFS/Mailpit | Compose, listeners e API Mailpit | saudáveis localmente | estado dos containers/API | **APROVADO** |
+| YARP/backends/worker | `Start-Scale.ps1` e readiness 5180–5183 | todos saudáveis a partir do binário atual | PIDs/listeners e `/health/ready` | **APROVADO** |
+| Testes automatizados | runner oficial sem restore | 9 executados, 9 aprovados, 0 reprovados, 0 ignorados, saída 0 | `C:\PaulaSouzaInfra\Homologacao-5434\test-artifacts\retomada-final-runner.log` | **APROVADO** |
+| OpenTelemetry | gateway `/` + endpoints diretos | métricas e traces sanitizados; trace correlacionou backend, Npgsql e HttpClient; `node-5181`/`node-5182`; gateway devolveu 404 para `/ops/telemetry` | snapshots dos endpoints | **APROVADO** |
+| SMTP/worker | ensaio `TrialSmtp` no Mailpit com registro sintético e repetição | 1 mensagem entregue; estado persistido; repetição permaneceu em 1 mensagem | API Mailpit e consulta sintética | **APROVADO** |
+| Falhas SMTP | indisponibilidade temporária/permanente | não forçada; limite de 3 tentativas permanece no código | `MonthlyOwnerReportWorker.cs` | **NÃO EXECUTADO** |
+| Recuperação integrada | banco + S3 + chaves + configuração em ambiente isolado | não executada; scripts existentes não coordenam ponto consistente conjunto | `backup-restore.md`, `disaster-recovery.md` | **NÃO EXECUTADO** |
+| Portabilidade física | máquina independente autorizada | indisponível | inspeção local | **NÃO EXECUTADO** |
+
+### Desempenho HTTP leve
+
+Foram usados 5 aquecimentos e 30 GET `/` sequenciais por cenário, timeout de 5 s, mesma máquina e uma rodada. Não é capacidade máxima nem carga sustentada; CPU, memória, pools, Redis/S3 e séries temporais não foram coletados nesta rodada.
+
+| Indicador | Uma réplica | Duas réplicas | Variação |
+|---|---:|---:|---:|
+| Throughput atendido (req/s) | 6,26 | 5,95 | -4,95% |
+| p50 (ms) | 133,13 | 149,00 | +11,92% |
+| p95 (ms) | 202,27 | 217,74 | +7,65% |
+| p99 (ms) | 889,84 | 714,22 | -19,73% |
+| Erros/rejeições | 0/0 | 0/0 | sem variação |
+
+O benchmark PostgreSQL existente também foi executado com 10 iterações, sem migration 003, gerando `C:\PaulaSouzaInfra\Homologacao-5434\reports\retomada-catalog-performance-20261216.json`. Os valores históricos de carga ampla continuam históricos.
+
+### Arquivos modificados e pendências
+
+| Arquivo | Justificativa | Validação |
+|---|---|---|
+| `Services/MonthlyOwnerReportWorker.cs` | opção de ensaio SMTP somente para Mailpit local; fluxo normal preservado | build, entrega, persistência e repetição |
+| `scripts/homologacao/Start-Scale.ps1` | configuração `-TrialSmtp` restrita a 127.0.0.1:1025 | worker transitório 5184 |
+| `Program.cs` | `/ops/telemetry` não é encaminhado pelo gateway | 404 no gateway |
+| `docs/RELATORIO_HOMOLOGACAO_DISTRIBUIDA.md` | registro desta execução | revisão documental |
+
+Recuperação conjunta e RPO/RTO permanecem bloqueados por falta de ambiente isolado coordenado; SMTP real e máquinas independentes permanecem dependências externas. A auditoria de segurança futura (ASVS Nível 2, Top 10/WSTG, SAST, SCA, DAST, credenciais, infraestrutura e LGPD) não foi iniciada e permanece preservada.
+
+Critérios: OpenTelemetry **APROVADO**; SMTP sintético **APROVADO**; worker e idempotência sintética **APROVADOS**; recuperação integrada **NÃO EXECUTADA**; comparação HTTP leve **APROVADA com limitação**; estabilidade dos serviços **APROVADA durante a janela medida**; regressão **APROVADA**; fotografias/layout **preservados por escopo**; documentação **APROVADA**; auditoria futura **preservada**.
+
+## Conclusão direcionada da Etapa 4 — 16/12/2026
+
+### Recuperação integrada
+
+| Requisito | Teste executado | Resultado esperado | Resultado obtido | Evidência | Status |
+|---|---|---|---|---|---|
+| Backup PostgreSQL isolado | `Test-OperationalBackupRestore.ps1` com banco temporário | restore sem tocar 5434 operacional | restore concluído em `paula_restore_check_20261216003448358`; relatório sanitizado gerado | `retomada-integrada-pg-20261216.json` | **APROVADO** |
+| Correspondência PostgreSQL/S3 | teste opt-in no banco temporário, bucket `ps-synthetic`, chave sintética e SHA-256 | registro, `storage_key`, ordenação, principal e objeto correspondentes | 1/1 aprovado; objeto lido e hash conferido; fixture removido ao final | `IntegratedRecoveryTests.cs` e log do teste | **APROVADO** |
+| Chaves/configuração da aplicação recuperada | inspeção de `DataProtection`, `Storage:Root`, S3/Redis e tentativa de inicialização isolada | processo recuperado deve iniciar e responder | tentativa na porta 5185 não produziu listener; motivo não foi mascarado | stdout/stderr da tentativa; não houve processo persistente | **BLOQUEADO** |
+| Recuperação de tarefas duráveis | estado do worker | tarefa deve sobreviver ao restore | somente o estado sintético do worker operacional foi validado; não há tabela/fila durável independente no backup | `MonthlyOwnerReportWorker.cs` | **PARCIAL** |
+| RTO observado | cronômetro do restore + fixture | medir tempo técnico | restore PostgreSQL + teste de correspondência concluídos em menos de 2 minutos na janela observada; não é RTO comercial | timestamps dos comandos/teste | **PARCIAL** |
+| RPO | ponto de backup existente | medir perda aceitável | RPO comercial não definido; o backup usado é histórico de 13/12 | nome/hash do dump | **NÃO EXECUTADO** |
+
+O cenário recuperado é sintético e isolado; não representa recuperação integral do catálogo real. Redis foi tratado como cache/estado recriável para esta validação; chaves Data Protection e configurações externas continuam dependentes de cópia protegida coordenada, não de Redis.
+
+### Desempenho sustentado
+
+Foi usado `scripts/homologacao/Measure-SustainedScale.ps1`, criado como adaptação mínima do procedimento de homologação: quatro clientes concorrentes, GET `/`, timeout de 5 s e janelas de 60 s. O orçamento foi limitado a quatro requisições simultâneas, sem escrita, sem saturação intencional e com interrupção implícita por timeout/erro. As métricas de CPU, memória, pools PostgreSQL e latências individuais Redis/S3 não foram instrumentadas pelo medidor; não são inferidas.
+
+| Cenário | Repetição | Atendidas | Throughput | p50 | p95 | p99 | Erros | Distribuição |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 réplica | 1 | 2.961 | 49,35/s | 67,62 ms | 116,38 ms | 307,82 ms | 0 | 2.961 node-5181 |
+| 1 réplica | 2 | 2.552 | 42,53/s | 75,95 ms | 183,61 ms | 370,09 ms | 0 | header de instância ausente |
+| 2 réplicas | 1 | 2.836 | 47,27/s | 67,04 ms | 155,23 ms | 322,75 ms | 0 | 1.410/1.426 |
+| 2 réplicas | 2 | 2.800 | 46,67/s | 71,80 ms | 136,38 ms | 431,32 ms | 0 | 1.400/1.400 |
+| 2 réplicas | 3 | 1.960 | 32,67/s | 89,73 ms | 280,81 ms | 569,55 ms | 0 | header ausente |
+
+A repetição de uma réplica que recebeu respostas de `node-5182` foi excluída da comparação de configuração, pois um processo antigo reapareceu durante a troca. Não há evidência suficiente para declarar regressão arquitetural; há, porém, variabilidade ambiental e uma lacuna no cabeçalho de instância em algumas respostas do gateway. O resultado não estabelece capacidade máxima de produção.
+
+### SMTP/worker
+
+Falha temporária simulada com porta 1: exatamente três tentativas `SmtpException`; depois, com Mailpit em 1025, a mesma tarefa foi entregue e confirmada. Falha permanente repetida: três tentativas e contagem do Mailpit permaneceu inalterada. O estado sintético original foi restaurado. Concorrência simultânea entre dois workers e interrupção no meio de `SendMailAsync` não foram executadas nesta janela; o lock advisory e a limitação de tentativas permanecem no fluxo existente. A confirmação SMTP continua não transacional, portanto entrega exatamente uma vez não é prometida.
+
+### Observabilidade e portabilidade
+
+Snapshots locais mostraram 27 nomes de métricas e 200 spans sanitizados em uma réplica, com fontes Npgsql, HttpClient, ASP.NET Core e sockets; a outra réplica estava recém-reiniciada e ainda sem spans. A correlação ponta a ponta já registrada permanece válida. Não foi instalado coletor OTLP nem dashboard centralizado: a visualização continua sendo JSON local protegido por opt-in. A inspeção encontrou `ContentRootPath`/`WebRootPath` e configurações externas legítimas; `localhost`/127.0.0.1 permanecem deliberados para homologação. Data Protection usa diretório compartilhado configurável, S3 e Redis são externos ao processo. Não houve segunda máquina autorizada; portabilidade física é pendência externa.
+
+### Regressão final e parecer
+
+O runner final correspondente ao código atual executou 10 testes: 10 aprovados, 0 reprovados e 0 ignorados (Concurrency 1, Integration 5 incluindo recuperação, Security 1, Unit 3), saída 0. O gateway, quatro processos e endpoint `/ops/telemetry` foram verificados; homepage e readiness responderam, e o gateway devolveu 404 para o diagnóstico.
+
+Parecer: a Etapa 4 está **operacionalmente consolidada para homologação local**, com recuperação sintética PostgreSQL/S3, SMTP com falha/retentativa, carga concorrente leve e regressão final aprovadas dentro dos limites registrados. Não está pronta para declarar RPO/RTO comercial, capacidade de produção, recuperação integral do catálogo, SMTP real, visualização centralizada ou execução em máquinas independentes. A auditoria geral de segurança pode iniciar em sessão posterior; ela não foi iniciada nesta etapa.
+
 ## A. Resumo executivo
 
 **Aprovada a operação local com duas réplicas para os fluxos ensaiados.** A homologação começou com três objetos de teste no SeaweedFS e respostas 404 para fotos do catálogo. Terminou com as 6.234 fotografias originais disponíveis no bucket privado. As 6.231 disponíveis de imóveis publicados foram verificadas pelo conteúdo em cada uma das três portas. A vitrine carregou as 12 capas. As 35 referências sem arquivo continuam separadas.
@@ -187,6 +392,45 @@ Preexistiam alterações em PaulaSouza.csproj, PaulaSouza.preview.csproj, Servic
 | Melhoria futura não bloqueante | Exportação de spans por dependência e medição contínua de espera do pool se forem necessárias para diagnosticar saturação. Nesta rodada não houve esgotamento observado |
 
 Foram mantidos na base isolada os usuários e registros sintéticos de teste, incluindo um rascunho com duas imagens. O acervo real não foi limpo ou reclassificado. Nenhum identificador dessas contas é necessário neste documento.
+
+## Fechamento da Etapa 4 - 16/12/2026
+
+### Evidências desta sessão
+
+- O teste de recuperação integrada exige ativação explícita, identidade esperada do banco, porta de homologação, role não administrativa, endpoint S3 local e bucket reservado. A limpeza é limitada ao fixture criado pelo próprio teste.
+- O projeto de integração compilou com 0 erros e 0 avisos após a correção do teste. A execução real do cenário conjunto não foi declarada homologada porque os serviços necessários não estavam escutando nas portas verificadas.
+- `Start-Scale.ps1` captura stdout, stderr e código de saída da sonda 5185 em arquivos operacionais fora do repositório. Nenhum processo ativo foi interrompido.
+- `Measure-SustainedScale.ps1` registra topologia antes/depois, identidade `X-Instance`, séries temporais de processos, conexões TCP observadas para PostgreSQL e latência TCP de Redis/S3. O benchmark não foi executado nesta sessão.
+
+### Classificação objetiva
+
+| Área | Estado nesta sessão | Evidência ou limitação |
+|---|---|---|
+| Estabilização local | Implementada/compilada | Proteções de recuperação e diagnóstico adicionadas; projeto de integração compilado com sucesso. |
+| Recuperação sintética | Preparada, não homologada | Ainda falta executar fixture antes do backup e restaurar banco, objetos e chaves em destinos independentes. |
+| Recuperação integral dos dados reais | Não comprovada | Não foi demonstrada recuperação coordenada de banco, S3 e Data Protection. |
+| Capacidade de desempenho | Preparada, não medida | Não havia gateway ou dependências ativas para uma rodada controlada. |
+| Observabilidade centralizada | Não implementada nesta sessão | OperationalTelemetry permanece coleta local opt-in; OTLP/dashboard central não foi comprovado. |
+| SMTP residual | Bloqueada | Não havia servidor SMTP de teste ativo; nenhum envio real foi realizado. |
+| Portabilidade | Bloqueada por dependência externa | Requer infraestrutura entre máquinas independentes. |
+| Prontidão para auditoria de segurança | Preparada, não concluída | Os novos componentes foram registrados como superfície; a auditoria geral é a próxima etapa. |
+| Prontidão para produção | Não aprovada | Recuperação conjunta, OTLP, SMTP residual e portabilidade continuam pendentes. |
+
+### Atualização operacional após inicialização manual
+
+- `Start-Scale.ps1` iniciou os processos sem recriar infraestrutura: backend A PID 3188 em 5181, backend B PID 11332 em 5182, worker PID 23636 em 5183 e gateway PID 20208 em 5180.
+- Backends e gateway: liveness/readiness HTTP 200 `Healthy`.
+- Worker: readiness HTTP 200 `Healthy`; o processo atualmente em execução foi compilado antes do mapeamento de liveness e ainda retorna 404 em `/health/live`. A correção está compilada em artefato isolado, mas não foi aplicada ao processo ativo para evitar interrupção.
+- Gateway: HTTP 200 em `/`, `/imoveis`, `/imovel/AP0387-PAWX` e `/comparar`.
+- Fotografias: 12 referências da homepage verificadas por HTTP, todas 200 e `image/*`; Playwright confirmou imagens completas, dimensões naturais válidas, zero requisições falhas e zero erros de console.
+- Benchmark controlado de 30 segundos, concorrência 4: 1.608 requisições oferecidas, 1.608 atendidas, 0 erros, p50 62,97 ms, p95 114,13 ms, p99 182,03 ms. Distribuição: 804 em `node-5181` e 804 em `node-5182`. Seis amostras de processo/dependências foram registradas fora do repositório.
+- O artefato isolado contendo a correção do worker foi identificado em `C:\Users\mathe\AppData\Local\Temp\vscode-agent-codex-sandbox-na4kxI\PaulaSouza-Etapa4-Validation\bin\PaulaSouza\debug\PaulaSouza.dll`, SHA-256 `07ACAB5C9E9BD57010AB4EA1994E8FC90EF7DF07DE88DB301275936BB9A28A97`, tamanho 906.752 bytes.
+- Na retomada desta sessão, as portas 5180, 5181, 5182 e 5183 estavam novamente livres; não havia PID do worker para reinício controlado. Por isso o artefato não foi aplicado ao processo operacional e o endpoint liveness do worker permanece pendente de uma nova inicialização autorizada.
+- Não foi executado `dotnet test` diretamente nesta retomada. O runner oficial depende da variável de conexão protegida por DPAPI; a execução sem essa configuração produziria falhas ambientais, não um teste funcional válido.
+- A identidade elevada encontrou o worker antigo no PID 23636; o encerramento controlado desse único PID foi autorizado e concluído. O worker foi iniciado novamente pelo `Start-Scale.ps1` com `-DllPath` apontando para o artefato validado, no PID 11256. A porta 5183 possui um único listener.
+- Após o reinício: worker `/health/live` 200 e `/health/ready` 200. Backends 5181/5182 e gateway 5180 permaneceram com liveness/readiness 200.
+
+Não foram acessados o PostgreSQL oficial 5432, credenciais operacionais ou dados comerciais. Não houve migration, exclusão de volumes, alteração visual, commit, push, deploy ou interrupção de processo.
 
 ## K. Endereços e evidências finais
 
